@@ -3,7 +3,7 @@ import type { Env } from '@shared/types/env'
 import type { UserInfo } from '@shared/types/auth'
 import type { InstallOutcome, InstallResult, PendingDownload } from '@shared/types/install'
 import type { GameVersionInfo, VersionCheckResult } from '@shared/types/version'
-import type { GameStatusResult } from '@shared/types/game'
+import type { GameStatusResult, LaunchOptions } from '@shared/types/game'
 import type { GlobalChangelog } from '@shared/types/changelog'
 import type { LauncherUpdateState } from '@shared/types/launcherUpdate'
 import type { InstallProgressLabel } from '@shared/types/installProgress'
@@ -54,7 +54,7 @@ declare global {
         skipped: string[]
         errors: { path: string; message: string }[]
       }>
-      launchGame: (env: Env, installPath: string) => Promise<void>
+      launchGame: (env: Env, installPath: string, options?: LaunchOptions) => Promise<void>
       isGameRunning: () => Promise<boolean>
       onGameRunningChanged: (callback: (running: boolean) => void) => void
       getLauncherUpdateState: () => Promise<LauncherUpdateState>

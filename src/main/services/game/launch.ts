@@ -2,16 +2,25 @@ import { spawn } from 'child_process'
 import * as fs from 'fs'
 import * as path from 'path'
 import log from 'electron-log'
+import type { LaunchOptions } from '@shared/types/game'
 import { loadFreshGameToken } from '../auth'
 import { openGameLog } from './gameLog'
 import { getExecutablePath, getGameRoot } from './paths'
 import { isGameRunning, watchGameProcess } from './processWatch'
 import { gameSpawnEnv } from './spawnEnv'
 
-/** Spawns the game executable with a fresh JWT (`--token=<jwt>`). */
+/** The game's command line: the JWT, then `--xr-mode on` for a VR launch (ADR 0052). */
+export function gameArgs(token: string, { vr }: LaunchOptions): string[] {
+  const args = [`--token=${token}`]
+  if (vr) args.push('--xr-mode', 'on')
+  return args
+}
+
+/** Spawns the game executable with a fresh JWT (`--token=<jwt>`), in VR when asked. */
 export async function launchGame(
   installPath: string,
-  env: Parameters<typeof loadFreshGameToken>[0]
+  env: Parameters<typeof loadFreshGameToken>[0],
+  options: LaunchOptions
 ): Promise<void> {
   if (isGameRunning()) {
     throw new Error('Game is already running.')
@@ -33,7 +42,7 @@ export async function launchGame(
 
   const logFd = openGameLogOrNull(exePath)
   try {
-    const child = spawn(exePath, [`--token=${token}`], {
+    const child = spawn(exePath, gameArgs(token, options), {
       detached: true,
       stdio: logFd === null ? 'ignore' : ['ignore', logFd, logFd],
       cwd,
