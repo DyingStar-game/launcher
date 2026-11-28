@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { act, render, screen } from '../../../test/render'
+import { useAccountStore } from '@stores/account'
 import { useAvailabilityStore } from '@stores/availability'
 import { useEnvStore } from '@stores/env'
 import { useFilesStore } from '@stores/files'
@@ -13,6 +14,7 @@ vi.mock('@hooks/status/useServerStatus', () => ({
 vi.mock('@hooks/status/useAuthAvailability', () => ({ useAuthAvailability: () => true }))
 
 const savedFiles = useFilesStore.getState()
+const savedAccount = useAccountStore.getState()
 const box = (el: Element): DOMRect => el.getBoundingClientRect()
 
 beforeEach(async () => {
@@ -37,6 +39,7 @@ beforeEach(async () => {
 afterEach(async () => {
   act(() => {
     useFilesStore.setState(savedFiles, true)
+    useAccountStore.setState(savedAccount, true)
   })
   await page.viewport(1400, 900)
 })
@@ -94,5 +97,43 @@ describe('GameActionBar (rendering)', () => {
     expect(cancel.top).toBeGreaterThanOrEqual(bar.top)
     expect(progress.bottom).toBeLessThanOrEqual(bar.bottom)
     expect(box(screen.getByRole('button', { name: 'Pause' })).width).toBe(280)
+  })
+
+  it('splits Play and Play in VR in the same 280 px, joined, both labels whole (ADR 0052)', () => {
+    act(() => {
+      useAccountStore.setState((s) => ({
+        data: { ...s.data, 'universe-testing': { status: 'connected', sessionExpired: false } }
+      }))
+      useFilesStore.setState((s) => ({
+        data: {
+          ...s.data,
+          'universe-testing': { ...s.data['universe-testing'], installed: true, installPath: '/g' }
+        }
+      }))
+    })
+    render(<GameActionBar />)
+    const playButton = screen.getByRole('button', { name: 'Play' })
+    const vrButton = screen.getByRole('button', { name: 'Play in VR' })
+    const group = box(screen.getByRole('group'))
+    const play = box(playButton)
+    const vr = box(vrButton)
+    const files = box(screen.getByRole('button', { name: 'Game files' }))
+    expect(group.width).toBe(280)
+    expect(group.right).toBe(1024 - 28)
+    expect(play.height).toBe(64)
+    expect(vr.height).toBe(64)
+    expect(play.left).toBe(group.left)
+    expect(vr.right).toBe(group.right)
+    // Only the separator between the halves, the outer corners rounded, the inner ones square
+    expect(vr.left - play.right).toBeLessThanOrEqual(1)
+    expect(getComputedStyle(playButton).borderTopLeftRadius).not.toBe('0px')
+    expect(getComputedStyle(playButton).borderTopRightRadius).toBe('0px')
+    expect(getComputedStyle(vrButton).borderTopLeftRadius).toBe('0px')
+    expect(getComputedStyle(vrButton).borderTopRightRadius).not.toBe('0px')
+    // Play takes the room, its label not cut
+    expect(play.width).toBeGreaterThan(vr.width)
+    expect(playButton.scrollWidth).toBeLessThanOrEqual(playButton.clientWidth)
+    expect(vrButton.scrollWidth).toBeLessThanOrEqual(vrButton.clientWidth)
+    expect(files.right).toBeLessThan(group.left)
   })
 })

@@ -5,7 +5,7 @@ import type { GameVersionInfo, VersionCheckResult } from '@shared/types/version'
 import type { InstallProgressLabel } from '@shared/types/installProgress'
 import type { InstallOutcome, PendingDownload } from '@shared/types/install'
 import type { UserInfo } from '@shared/types/auth'
-import type { GameStatusResult } from '@shared/types/game'
+import type { GameStatusResult, LaunchOptions } from '@shared/types/game'
 import type { GlobalChangelog } from '@shared/types/changelog'
 import type { LauncherUpdateState } from '@shared/types/launcherUpdate'
 import type {
@@ -82,9 +82,9 @@ const api = {
     errors: { path: string; message: string }[]
   }> => ipcRenderer.invoke('files:clear-godot-cache'),
 
-  /** Spawns the game executable with a fresh JWT (`--token=<jwt>`). */
-  launchGame: (env: Env, installPath: string): Promise<void> =>
-    ipcRenderer.invoke('game:launch', env, installPath),
+  /** Spawns the game executable with a fresh JWT (`--token=<jwt>`), in VR when asked (ADR 0052). */
+  launchGame: (env: Env, installPath: string, options?: LaunchOptions): Promise<void> =>
+    ipcRenderer.invoke('game:launch', env, installPath, options),
 
   /** Returns whether a game process launched by the launcher is still running. */
   isGameRunning: (): Promise<boolean> => ipcRenderer.invoke('game:is-running'),

@@ -116,6 +116,8 @@
   "universe": {
     "game": {
       "play": "Play",
+      "playVr": "Play in VR",
+      "vr": "VR",
       "playDisabledMaintenance": "The server is under maintenance — launching the game is disabled.",
       "playDisabledAuth": "Sign in to launch the game.",
       "playDisabledAuthLoading": "Checking your session…",

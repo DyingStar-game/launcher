@@ -1,6 +1,6 @@
 // shadcn/ui (radix-nova, shadcn 4.21.4), owned code (ADR 0016, 0027, 0028): `cn` from @lib/cn,
 // radius caps in rem instead of px (ADR 0026), a `success` variant (ADR 0028), a `discord` variant (sign-in), muted text
-// on `outline` and `ghost`, as the launcher's buttons had (navbar), and `xl` / `icon-xl` sizes (home action bar).
+// on `outline` and `ghost`, as the launcher's buttons had (navbar), and `xl` / `icon-xl` sizes (home action bar, `xl` split by a ButtonGroup).
 // Disabled: a not-allowed cursor instead of `pointer-events-none`, hover colours on enabled buttons only.
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
@@ -40,8 +40,9 @@ const buttonVariants = cva(
         'icon-sm':
           'size-7 rounded-[min(var(--radius-md),0.75rem)] in-data-[slot=button-group]:rounded-lg',
         'icon-lg': 'size-9',
-        // Launcher: the home action bar's main action and its companion icon button
-        xl: "h-16 gap-3 rounded-xl px-8 text-xl font-bold tracking-wider uppercase [&_svg:not([class*='size-'])]:size-5",
+        // Launcher: the home action bar's main action and its companion icon button; split in a
+        // group (Play / VR, ADR 0052), each half has less padding to fit the same 280 px
+        xl: "h-16 gap-3 rounded-xl px-8 in-data-[slot=button-group]:px-5 text-xl font-bold tracking-wider uppercase [&_svg:not([class*='size-'])]:size-5",
         'icon-xl': "size-14 rounded-xl [&_svg:not([class*='size-'])]:size-6"
       }
     },
