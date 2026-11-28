@@ -3,7 +3,14 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { DownloadIcon, PauseIcon, PlayIcon, RefreshCwIcon, XIcon } from 'lucide-react'
+import {
+  DownloadIcon,
+  PauseIcon,
+  PlayIcon,
+  RectangleGogglesIcon,
+  RefreshCwIcon,
+  XIcon
+} from 'lucide-react'
 import { useEnvStore } from '@stores/env'
 import { useGameStore } from '@stores/game'
 import { useFilesStore, type EnvFilesData, type InstallRunOutcome } from '@stores/files'
@@ -13,6 +20,7 @@ import { useServerStatus } from '@hooks/status/useServerStatus'
 import { useAuthAvailability } from '@hooks/status/useAuthAvailability'
 import { fetchLatestGameVersion, useLatestGameVersion } from '@hooks/version/useLatestGameVersion'
 import { UiSoundProfile } from '@shared/types/sounds'
+import type { LaunchOptions } from '@shared/types/game'
 import { formatGameVersionDisplay } from '@shared/gameVersion'
 import { canStopInstall, gameAction, type GameAction } from '@lib/gameAction'
 import { isGameUpdateAvailable } from '@lib/isGameUpdateAvailable'
@@ -21,7 +29,9 @@ import { secondsLeft } from '@lib/transferRate'
 import { formatReleaseDateDisplay } from '@lib/formatReleaseDate'
 import { statusPageUrlForEnv } from '@lib/env'
 import { versionKeys } from '@lib/versionQueries'
+import { changelogKeys } from '@lib/changelogQueries'
 import Button from '@components/atoms/Button'
+import { ButtonGroup, ButtonGroupSeparator } from '@components/ui/button-group'
 import DiscordIcon from '@components/atoms/icons/DiscordIcon'
 import LabelTooltip from '@components/molecules/LabelTooltip'
 import ServerStatusLink from '@components/molecules/ServerStatusLink'
@@ -77,12 +87,12 @@ function installDetail(t: TFunction, files: EnvFilesData): string {
 /**
  * Bar fixed at the bottom of the home page: server status, where the game stands (with Cancel
  * while downloading, ADR 0037), the game files panel and the one main action (install, update,
- * pause, resume, sign in, play), or why there is none.
+ * pause, resume, sign in, play, split with Play in VR, ADR 0052), or why there is none.
  */
 export default function GameActionBar(): React.JSX.Element {
   const { t } = useTranslation()
   const activeEnv = useEnvStore((s) => s.activeEnv)
-  const { play, gameRunning, isLaunching } = useGameStore()
+  const { play, gameRunning, isLaunching, launchingVr } = useGameStore()
   const {
     data: filesData,
     install,
@@ -136,14 +146,17 @@ export default function GameActionBar(): React.JSX.Element {
       )
       return
     }
-    if (outcome === 'installed') void queryClient.invalidateQueries({ queryKey: versionKeys.game })
+    if (outcome === 'installed') {
+      void queryClient.invalidateQueries({ queryKey: versionKeys.game })
+      void queryClient.invalidateQueries({ queryKey: changelogKeys.all })
+    }
     if (outcome === 'interrupted') toast.error(t('universe.action.installing.interrupted'))
     if (outcome === 'failed') toast.error(t('universe.action.installing.failed'))
   }
 
-  const handlePlay = async (): Promise<void> => {
+  const handlePlay = async (options: LaunchOptions): Promise<void> => {
     const readLatest = (): Promise<string | null> => fetchLatestGameVersion(queryClient, activeEnv)
-    if ((await play(readLatest)) === 'updateRequired')
+    if ((await play(readLatest, options)) === 'updateRequired')
       toast.warning(t('universe.action.update.beforePlay'))
   }
 
@@ -217,19 +230,37 @@ export default function GameActionBar(): React.JSX.Element {
     play: { title: ready, detail: t('universe.action.ready.upToDate') }
   }
 
+  // Play, and Play in VR beside it (ADR 0052): one 280 px block, only the clicked half spins
   const playButton = (
-    <Button
-      variant="primary"
-      size="cta"
-      className="w-70"
-      soundProfile={UiSoundProfile.PlayGame}
-      disabled={action !== 'play'}
-      loading={action === 'launching'}
-      onClick={() => void handlePlay()}
-    >
-      <PlayIcon aria-hidden="true" />
-      {t('universe.game.play')}
-    </Button>
+    <ButtonGroup className="w-70">
+      <Button
+        variant="primary"
+        size="cta"
+        className="flex-1"
+        soundProfile={UiSoundProfile.PlayGame}
+        disabled={action !== 'play'}
+        loading={action === 'launching' && !launchingVr}
+        onClick={() => void handlePlay({ vr: false })}
+      >
+        <PlayIcon aria-hidden="true" />
+        {t('universe.game.play')}
+      </Button>
+      <ButtonGroupSeparator />
+      <LabelTooltip label={t('universe.game.playVr')} side="top">
+        <Button
+          variant="primary"
+          size="cta"
+          aria-label={t('universe.game.playVr')}
+          soundProfile={UiSoundProfile.PlayGame}
+          disabled={action !== 'play'}
+          loading={action === 'launching' && launchingVr}
+          onClick={() => void handlePlay({ vr: true })}
+        >
+          <RectangleGogglesIcon aria-hidden="true" />
+          {t('universe.game.vr')}
+        </Button>
+      </LabelTooltip>
+    </ButtonGroup>
   )
 
   /** A main action that cannot be taken, with what stops it. */

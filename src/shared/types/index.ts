@@ -1,5 +1,5 @@
 export type { Env } from './env'
-export type { ServerStatusValue, GameStatusResult } from './game'
+export type { ServerStatusValue, GameStatusResult, LaunchOptions } from './game'
 export type { UserInfo } from './auth'
 export type { GameVersionInfo, VersionCheckResult } from './version'
 export type { InstallResult } from './install'

@@ -38,8 +38,28 @@ describe('game store play', () => {
   it('launches the game when the installed version is the latest', async () => {
     online('20261010000000')
     await expect(useGameStore.getState().play(readLatest)).resolves.toBe('launched')
-    expect(api.launchGame).toHaveBeenCalledWith('universe-testing', '/games')
+    expect(api.launchGame).toHaveBeenCalledWith('universe-testing', '/games', { vr: false })
     expect(useGameStore.getState().isLaunching).toBe(false)
+  })
+
+  it('launches in VR when asked (ADR 0052)', async () => {
+    online('20261010000000')
+    let vrWhileLaunching = false
+    api.launchGame.mockImplementation(async () => {
+      vrWhileLaunching = useGameStore.getState().launchingVr
+    })
+    await expect(useGameStore.getState().play(readLatest, { vr: true })).resolves.toBe('launched')
+    expect(api.launchGame).toHaveBeenCalledWith('universe-testing', '/games', { vr: true })
+    expect(vrWhileLaunching).toBe(true)
+    expect(useGameStore.getState().launchingVr).toBe(false)
+  })
+
+  it('does not launch an outdated client in VR either', async () => {
+    online('20261013000000')
+    await expect(useGameStore.getState().play(readLatest, { vr: true })).resolves.toBe(
+      'updateRequired'
+    )
+    expect(api.launchGame).not.toHaveBeenCalled()
   })
 
   it('does not launch an outdated client (ADR 0039)', async () => {

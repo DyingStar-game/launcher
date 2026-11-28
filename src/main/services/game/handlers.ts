@@ -5,6 +5,7 @@ import { cancelInstall, downloadAndInstall, findPendingDownload, pauseInstall } 
 import { resolveInstalledVersion } from '../download/manifest'
 import { clearDyingStarGodotCaches } from '../godotUserdataCache'
 import type { Env } from '@shared/types/env'
+import type { LaunchOptions } from '@shared/types/game'
 import { getGameRoot, isGameInstalledAtPath } from './paths'
 import { launchGame } from './launch'
 import { isGameRunning, setLauncherWindow } from './processWatch'
@@ -72,11 +73,15 @@ export function registerFilesHandlers(win: BrowserWindow): void {
     }
   )
 
-  ipcMain.handle('game:launch', async (_event, env: Env, installPath: string) => {
-    await launchGame(installPath, env)
-    // Out of the game's way; hidden, it stops polling too (ADR 0045)
-    win.minimize()
-  })
+  ipcMain.handle(
+    'game:launch',
+    async (_event, env: Env, installPath: string, options?: Partial<LaunchOptions>) => {
+      // Only an explicit `vr: true` starts in VR; anything else is a flat launch (ADR 0052)
+      await launchGame(installPath, env, { vr: options?.vr === true })
+      // Out of the game's way; hidden, it stops polling too (ADR 0045)
+      win.minimize()
+    }
+  )
 
   ipcMain.handle('game:is-running', () => isGameRunning())
 }

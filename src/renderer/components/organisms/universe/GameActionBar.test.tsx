@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen } from '../../../test/render'
+import { act, render, screen, waitFor } from '../../../test/render'
 import userEvent from '@testing-library/user-event'
 import { useAccountStore } from '@stores/account'
 import { useAvailabilityStore } from '@stores/availability'
@@ -8,6 +8,7 @@ import { useFilesStore, type EnvFilesData, type InstallRunOutcome } from '@store
 import { useGameStore, type PlayOutcome } from '@stores/game'
 import type { ServerStatusValue } from '@shared/types/game'
 import { Toaster } from '@components/ui/sonner'
+import { useChangelog } from '@hooks/changelog/useChangelog'
 import GameActionBar from './GameActionBar'
 
 // The status queries have their own tests: here they answer what each test sets
@@ -95,6 +96,23 @@ describe('GameActionBar', () => {
     expect(screen.getByRole('link', { name: 'Available' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Play' }))
     expect(play).toHaveBeenCalledOnce()
+    expect(play).toHaveBeenCalledWith(expect.any(Function), { vr: false })
+  })
+
+  it('plays in VR from the other half of Play (ADR 0052)', async () => {
+    render(<GameActionBar />)
+    expect(screen.getByRole('group')).toContainElement(screen.getByRole('button', { name: 'Play' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Play in VR' }))
+    expect(play).toHaveBeenCalledOnce()
+    expect(play).toHaveBeenCalledWith(expect.any(Function), { vr: true })
+  })
+
+  it('spins only the half that was clicked while launching', () => {
+    act(() => useGameStore.setState({ isLaunching: true, launchingVr: true }))
+    render(<GameActionBar />)
+    expect(screen.getByRole('button', { name: 'Play in VR' })).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: 'Play' })).not.toHaveAttribute('aria-busy')
+    expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled()
   })
 
   it('tells an update is needed when Play finds a newer version online', async () => {
@@ -138,6 +156,25 @@ describe('GameActionBar', () => {
     expect(screen.getByText('In /games')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Install' }))
     expect(install).toHaveBeenCalledOnce()
+  })
+
+  it('reads the changelog again once installed', async () => {
+    vi.mocked(window.api.fetchChangelog).mockResolvedValue(null)
+    install.mockResolvedValue('installed')
+    files({ installed: false, installPath: '/games', version: null })
+    const ChangelogReader = (): null => {
+      useChangelog()
+      return null
+    }
+    render(
+      <>
+        <ChangelogReader />
+        <GameActionBar />
+      </>
+    )
+    await waitFor(() => expect(window.api.fetchChangelog).toHaveBeenCalledOnce())
+    await userEvent.click(screen.getByRole('button', { name: 'Install' }))
+    await waitFor(() => expect(window.api.fetchChangelog).toHaveBeenCalledTimes(2))
   })
 
   it('shows the progress, speed and time left while downloading', () => {
@@ -332,12 +369,14 @@ describe('GameActionBar', () => {
     render(<GameActionBar />)
     expect(screen.getByText(detail)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Server unavailable' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Play in VR' })).not.toBeInTheDocument()
   })
 
   it('puts the Discord sign-in where Play is while signed out', async () => {
     account('disconnected')
     render(<GameActionBar />)
     expect(screen.queryByRole('button', { name: 'Play' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Play in VR' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Sign in with Discord' }))
     expect(login).toHaveBeenCalledOnce()
   })
@@ -360,10 +399,11 @@ describe('GameActionBar', () => {
     expect(screen.getByText('Your session has expired. Sign in again to play.')).toBeInTheDocument()
   })
 
-  it('keeps Play, disabled, while the session is being checked', () => {
+  it('keeps Play and Play in VR, disabled, while the session is being checked', () => {
     account('loading')
     render(<GameActionBar />)
     expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Play in VR' })).toBeDisabled()
   })
 
   it('tells the game is running', () => {
