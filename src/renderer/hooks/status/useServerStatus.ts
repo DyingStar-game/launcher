@@ -1,34 +1,23 @@
-import { useQuery } from '@tanstack/react-query'
 import type { Env } from '@shared/types/env'
 import type { ServerStatusValue } from '@shared/types/game'
-import { useAvailabilityStore } from '@stores/availability'
-import { useGameStore } from '@stores/game'
-import { STATUS_STALE_MS, StatusUnreadError, statusKeys, statusRefetchMs } from '@lib/statusQueries'
+import { useUniverseStatus, type UniverseStatus } from './useUniverseStatus'
 
-/** The game server's status and player count, as the status page last gave them. */
-export type ServerStatus = { status: ServerStatusValue; players: number }
+/** A universe's status, with its game server's apart: it decides whether the game can be played. */
+export type ServerStatus = UniverseStatus & { status: ServerStatusValue }
 
-const unknownStatus: ServerStatus = { status: 'unknown', players: 0 }
+const NOTHING_KNOWN: UniverseStatus = {
+  components: {
+    game: 'unknown',
+    auth: 'unknown',
+    services: 'unknown',
+    voice: 'unknown',
+    chat: 'unknown'
+  },
+  players: null
+}
 
-/**
- * Game server status of an environment (ADR 0025, 0043), read while the environment is available:
- * reused for 30 s, read again at each poll while the game is not running (ADR 0045), and kept
- * when the status page does not answer.
- */
+/** Components and players of a universe (ADR 0055), unknown until the status page answers. */
 export function useServerStatus(env: Env): ServerStatus {
-  const available = useAvailabilityStore((s) => s.available[env])
-  const gameRunning = useGameStore((s) => s.gameRunning)
-  const { data } = useQuery({
-    queryKey: statusKeys.server(env),
-    queryFn: async (): Promise<ServerStatus> => {
-      const result = await window.api.getServerStatus(env)
-      if (!result.reached) throw new StatusUnreadError(result.statusLabel)
-      return { status: result.status, players: result.players }
-    },
-    enabled: available,
-    staleTime: STATUS_STALE_MS,
-    // Nobody looks at the launcher while playing (ADR 0045)
-    refetchInterval: gameRunning ? false : statusRefetchMs()
-  })
-  return data ?? unknownStatus
+  const { components, players } = useUniverseStatus(env) ?? NOTHING_KNOWN
+  return { components, players, status: components.game }
 }

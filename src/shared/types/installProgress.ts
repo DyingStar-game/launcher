@@ -4,6 +4,8 @@ export type InstallProgressLabel =
   | { key: 'checkingUpdates' }
   | { key: 'downloading'; downloaded: number; total: number }
   | { key: 'downloadingIndeterminate'; downloaded: number }
+  | { key: 'verifying' }
+  | { key: 'assembling' }
   | { key: 'preparing' }
   | { key: 'extracting'; current: number; total: number }
   | { key: 'cleaning' }

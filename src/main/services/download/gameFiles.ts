@@ -52,6 +52,16 @@ export function writeGameFiles(gameRoot: string, files: string[]): void {
   fs.writeFileSync(listsPath(), JSON.stringify(lists))
 }
 
+/** Follows a game folder renamed from `from` to `to`: its list of files goes with it (ADR 0053). */
+export function moveGameFiles(from: string, to: string): void {
+  const files = readGameFiles(from)
+  if (!files) return
+  writeGameFiles(to, files)
+  const lists = readLists()
+  delete lists[path.resolve(from)]
+  fs.writeFileSync(listsPath(), JSON.stringify(lists))
+}
+
 /** Absolute path of a listed file, null when it would resolve outside the game folder. */
 function insideGameRoot(gameRoot: string, file: string): string | null {
   const target = path.resolve(gameRoot, file)

@@ -13,8 +13,8 @@ beforeEach(() => {
 })
 
 describe('navigation store', () => {
-  it('opens the launcher on the Universe Testing home', () => {
-    expect(opening).toEqual({ env: 'universe-testing', view: 'universe-testing' })
+  it('opens the launcher on the Universe home the first time (ADR 0053)', () => {
+    expect(opening).toEqual({ env: 'universe', view: 'universe' })
   })
 
   it('opens sheets in the active env and goes back through them', () => {

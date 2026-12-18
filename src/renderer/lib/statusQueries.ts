@@ -5,8 +5,7 @@ import { pollIntervalMinutes } from './env'
 export const statusKeys = {
   all: ['status'] as const,
   availability: ['status', 'availability'] as const,
-  server: (env: Env) => ['status', env, 'server'] as const,
-  auth: (env: Env) => ['status', env, 'auth'] as const
+  universe: (env: Env) => ['status', env, 'universe'] as const
 }
 
 /**

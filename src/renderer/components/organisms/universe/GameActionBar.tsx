@@ -106,7 +106,7 @@ export default function GameActionBar(): React.JSX.Element {
   const latest = useLatestGameVersion(activeEnv)
   const latestVersion = latest.version
   const available = useAvailabilityStore((s) => s.available[activeEnv])
-  const { status, players } = useServerStatus(activeEnv)
+  const { status, components, players } = useServerStatus(activeEnv)
   const authAvailable = useAuthAvailability(activeEnv)
   const account = useAccountStore((s) => s.data[activeEnv])
   const login = useAccountStore((s) => s.login)
@@ -150,6 +150,7 @@ export default function GameActionBar(): React.JSX.Element {
       void queryClient.invalidateQueries({ queryKey: versionKeys.game })
       void queryClient.invalidateQueries({ queryKey: changelogKeys.all })
     }
+    if (outcome === 'folderInUse') toast.error(t('universe.action.installing.folderInUse'))
     if (outcome === 'interrupted') toast.error(t('universe.action.installing.interrupted'))
     if (outcome === 'failed') toast.error(t('universe.action.installing.failed'))
   }
@@ -364,7 +365,8 @@ export default function GameActionBar(): React.JSX.Element {
   return (
     <div className="flex h-26 shrink-0 items-center gap-7 border-t border-ds-border bg-ds-bg px-7">
       <ServerStatusLink
-        status={available ? status : 'unavailable'}
+        components={components}
+        unreachable={!available}
         players={players}
         href={statusPageUrlForEnv(activeEnv) || undefined}
       />

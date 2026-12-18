@@ -29,11 +29,18 @@ export type DiskFullOutcome = Extract<InstallOutcome, { status: 'diskFull' }>
 
 /**
  * How an install or update ended: done, stopped by the player, stopped by an error with the
- * download kept on disk (interrupted) or not (failed), stopped for lack of disk space, or not
- * started.
+ * download kept on disk (interrupted) or not (failed), stopped for lack of disk space, refused
+ * because the folder still holds the other universe's game (ADR 0053), or not started.
  */
 export type InstallRunOutcome =
-  'installed' | 'paused' | 'cancelled' | 'interrupted' | 'failed' | 'ignored' | DiskFullOutcome
+  | 'installed'
+  | 'paused'
+  | 'cancelled'
+  | 'interrupted'
+  | 'failed'
+  | 'folderInUse'
+  | 'ignored'
+  | DiskFullOutcome
 
 /** Outcome of clearing Godot shader/chunk caches. */
 export type ClearGodotCacheOutcome = 'success' | 'partial' | 'error'
@@ -83,8 +90,8 @@ type SetFn = (fn: (s: FilesState) => Partial<FilesState>) => void
 /** Ignores stale `syncInstalledVersions` results after a new install/update starts. */
 let installedVersionSyncGeneration = 0
 
-/** Download samples of the install in progress, for its speed. */
-let transferSamples: TransferSample[] = []
+/** Download samples of the installs in progress, for their speed. */
+const transferSamples: Record<Env, TransferSample[]> = { universe: [], 'universe-testing': [] }
 
 /** Merges partial file/install fields for one environment. */
 function patchEnv(set: SetFn, env: Env, patch: Partial<EnvFilesData>): void {
@@ -93,17 +100,20 @@ function patchEnv(set: SetFn, env: Env, patch: Partial<EnvFilesData>): void {
   }))
 }
 
-/** Follows an install or update's progress, with the download speed while downloading. */
-function followInstallProgress(set: SetFn, env: Env): void {
-  transferSamples = []
-  window.api.onInstallProgress((progress, label) => {
+/**
+ * Follows the progress of an install or update starting in `startingEnv`, and of one already
+ * running in the other universe, with the download speed while downloading.
+ */
+function followInstallProgress(set: SetFn, startingEnv: Env): void {
+  transferSamples[startingEnv] = []
+  window.api.onInstallProgress((env, progress, label) => {
     let bytesPerSecond: number | null = null
     if (label.key === 'downloading' || label.key === 'downloadingIndeterminate') {
-      transferSamples = addTransferSample(transferSamples, {
+      transferSamples[env] = addTransferSample(transferSamples[env], {
         at: Date.now(),
         bytes: label.downloaded
       })
-      bytesPerSecond = transferRate(transferSamples)
+      bytesPerSecond = transferRate(transferSamples[env])
     }
     patchEnv(set, env, { progress, progressEvent: label, bytesPerSecond })
   })
@@ -166,6 +176,10 @@ export const useFilesStore = create<FilesState>()(
             const pending = await findPending(env)
             patchEnv(set, env, { ...stopped, paused: pending, progress: pending?.progress ?? 0 })
             return outcome
+          }
+          if (outcome.status === 'folderInUse') {
+            patchEnv(set, env, { ...stopped, progress: 0 })
+            return 'folderInUse'
           }
           if (outcome.status === 'cancelled') {
             patchEnv(set, env, { ...stopped, progress: 0, paused: null })

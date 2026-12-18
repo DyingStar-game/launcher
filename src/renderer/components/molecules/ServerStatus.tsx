@@ -4,7 +4,7 @@ import { cn } from '@lib/cn'
 export type ServerStatusProps = { status: ServerStatusValue }
 
 const STATUS_CONFIG: Record<ServerStatusValue, { color: string; pulse: boolean }> = {
-  online: { color: 'bg-emerald-400', pulse: true },
+  online: { color: 'bg-emerald-400', pulse: false },
   degraded: { color: 'bg-amber-400', pulse: true },
   offline: { color: 'bg-red-500', pulse: false },
   maintenance: { color: 'bg-sky-400', pulse: true },
@@ -12,7 +12,7 @@ const STATUS_CONFIG: Record<ServerStatusValue, { color: string; pulse: boolean }
   unavailable: { color: 'bg-zinc-600', pulse: false }
 }
 
-/** Colored status dot with optional pulse animation for live server state. */
+/** Coloured status dot, pulsing while a component has a trouble or a maintenance going on. */
 export default function ServerStatus({ status }: ServerStatusProps): React.JSX.Element {
   const { color, pulse } = STATUS_CONFIG[status] ?? STATUS_CONFIG.unknown
 

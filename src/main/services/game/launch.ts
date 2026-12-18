@@ -31,13 +31,13 @@ export async function launchGame(
     throw new Error('SESSION_EXPIRED')
   }
 
-  const exePath = getExecutablePath(installPath)
+  const exePath = getExecutablePath(env, installPath)
   if (!fs.existsSync(exePath)) {
     throw new Error(`Executable not found: ${exePath}`)
   }
   if (process.platform === 'linux') fs.chmodSync(exePath, 0o755)
 
-  const gameRoot = getGameRoot(installPath)
+  const gameRoot = getGameRoot(env, installPath)
   const cwd = fs.existsSync(gameRoot) ? gameRoot : installPath
 
   const logFd = openGameLogOrNull(exePath)

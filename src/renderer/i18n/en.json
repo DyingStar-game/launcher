@@ -4,6 +4,8 @@
     "checkingUpdates": "Checking for updates…",
     "downloading": "Downloading… ({{downloaded}} / {{total}})",
     "downloadingIndeterminate": "Downloading… ({{downloaded}})",
+    "verifying": "Checking the files…",
+    "assembling": "Putting the files together…",
     "preparing": "Preparing game folder…",
     "extracting": "Extracting… ({{current}} / {{total}} files)",
     "cleaning": "Cleaning up…",
@@ -128,7 +130,7 @@
       "players_one": "{{count}} player online",
       "players_other": "{{count}} players online",
       "status": {
-        "online": "Available",
+        "online": "Operational",
         "degraded": "Issues ongoing",
         "offline": "Offline",
         "maintenance": "Under maintenance",
@@ -422,7 +424,18 @@
     },
     "server": {
       "openStatus": "View the server status",
-      "playersUnknown": "— players"
+      "summary": {
+        "available": "Available",
+        "unavailable": "Unavailable",
+        "unknown": "Status unknown"
+      },
+      "components": {
+        "game": "Game server",
+        "auth": "Sign-in",
+        "services": "Game services",
+        "voice": "Voice chat",
+        "chat": "Text chat"
+      }
     },
     "action": {
       "unavailable": {
@@ -445,6 +458,7 @@
         "ctaPause": "Pause",
         "interrupted": "Download interrupted: the progress made is kept.",
         "failed": "The installation failed.",
+        "folderInUse": "This folder still holds the Universe Testing game: close it, then try again, or choose another folder.",
         "diskFull": "Not enough disk space: {{needed}} needed, {{available}} free on this disk. Free some space or choose another folder, then resume."
       },
       "update": {

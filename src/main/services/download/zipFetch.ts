@@ -6,19 +6,26 @@ import {
   DOWNLOAD_PROGRESS,
   DOWNLOAD_RECONNECT,
   DOWNLOAD_USER_AGENT,
+  GAME_PART_RETRIES,
   HTTP_TIMEOUT_MS
 } from '../../config/constants'
 import type { Env } from '@shared/types/env'
-import { getZipUrl } from './zipUrl'
+import { isSameArchive, resolveArchiveSource, type ArchiveSource } from './archiveSource'
+import { assembleParts, sha256File } from './assemble'
 import { sendProgress } from './progress'
 import { DiskFullError, freeBytes } from './disk'
 import {
   deletePartialDownload,
   downloadProgress,
+  downloadedBytes,
   fileSize,
-  partialZipPath,
-  readDownloadMeta,
-  writeDownloadMeta
+  archivePath,
+  partPath,
+  partsSize,
+  readDownloadState,
+  spaceNeeded,
+  writeDownloadState,
+  type DownloadState
 } from './partial'
 
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04])
@@ -60,6 +67,7 @@ function rangeStart(header: unknown): number | null {
  */
 function reportDownload(
   win: BrowserWindow,
+  env: Env,
   downloaded: number,
   total: number,
   lastReport: { bytes: number; at: number }
@@ -69,7 +77,7 @@ function reportDownload(
   if (!done && now - lastReport.at < DOWNLOAD_PROGRESS.minIntervalMs) return
   lastReport.at = now
   if (total > 0) {
-    sendProgress(win, downloadProgress(downloaded, total), {
+    sendProgress(win, env, downloadProgress(downloaded, total), {
       key: 'downloading',
       downloaded,
       total
@@ -78,6 +86,7 @@ function reportDownload(
     lastReport.bytes = downloaded
     sendProgress(
       win,
+      env,
       Math.min(65, 15 + (downloaded / DOWNLOAD_PROGRESS.unknownSizeCapBytes) * 50),
       { key: 'downloadingIndeterminate', downloaded }
     )
@@ -94,15 +103,60 @@ type ConnectionWatch = {
   stalls: number
 }
 
-/** How one connection ended: the archive is complete, or a new connection must resume it. */
+/** How one connection ended: the part is complete, or a new connection must resume it. */
 type ConnectionOutcome = 'complete' | 'reconnect'
 
+/** What the steps of one download share. */
+type Download = {
+  env: Env
+  destPath: string
+  win: BrowserWindow
+  signal: AbortSignal
+  state: DownloadState
+  watch: ConnectionWatch
+}
+
+/** Whether the files on disk are what the state says, so the download can go on from them. */
+function isIntact(env: Env, destPath: string, state: DownloadState): boolean {
+  const { parts, size } = state.source
+  const archiveSize = fileSize(archivePath(env, destPath))
+  if (state.ready) return archiveSize === size
+  for (let i = state.joined; i < state.verified; i += 1) {
+    const partSize = fileSize(partPath(env, destPath, i))
+    // The first part may be renamed without being recorded yet
+    const renamed = i === 0 && partSize === 0 && archiveSize === parts[0].size
+    if (partSize !== parts[i].size && !renamed) return false
+  }
+  return archiveSize >= partsSize(parts, 0, state.joined)
+}
+
 /**
- * Streams the game ZIP to disk and reports progress to the renderer. A partial download of the
- * same archive left in the folder is resumed with an HTTP range (ADR 0036); a connection that
- * stalls or turns slow is replaced by a new one, resuming where it is (ADR 0039); `signal` stops
- * the download, leaving what was received on disk. A disk too full for the rest of the archive
- * throws a `DiskFullError` before writing (ADR 0047).
+ * The download to go on with: the one on disk when it is of the same archive, or when the archive
+ * cannot be known now (GitHub not answering), else a new one, the old files removed.
+ */
+async function openDownload(env: Env, destPath: string): Promise<DownloadState> {
+  const onDisk = readDownloadState(env, destPath)
+  let source: ArchiveSource
+  try {
+    source = await resolveArchiveSource(env)
+  } catch (err) {
+    if (!onDisk) throw err
+    source = onDisk.source
+  }
+  if (onDisk && isSameArchive(onDisk.source, source) && isIntact(env, destPath, onDisk)) {
+    return onDisk
+  }
+  deletePartialDownload(env, destPath)
+  return { source, verified: 0, joined: 0, ready: false, validator: null }
+}
+
+/**
+ * Downloads the game archive to disk, reporting progress to the renderer, and returns its path
+ * once checked (ADR 0054). Each part is downloaded then checked, and the parts are put together. A
+ * download of the same archive left in the folder is resumed with an HTTP range (ADR 0036); a
+ * connection that stalls or turns slow is replaced by a new one, resuming where it is (ADR 0039);
+ * `signal` stops it, leaving what was received on disk. A disk too full for the rest throws a
+ * `DiskFullError` before writing (ADR 0047).
  */
 export async function downloadZip(
   env: Env,
@@ -110,37 +164,109 @@ export async function downloadZip(
   win: BrowserWindow,
   signal: AbortSignal
 ): Promise<string> {
-  sendProgress(win, 0, { key: 'connecting' })
+  sendProgress(win, env, 0, { key: 'connecting' })
+  const state = await openDownload(env, destPath)
+  // Stopped while the archive was looked up
+  signal.throwIfAborted()
+  if (state.ready) return archivePath(env, destPath)
+
   const watch: ConnectionWatch = { replacedRate: null, replaceWhenSlow: true, stalls: 0 }
-  while ((await downloadOnce(env, destPath, win, signal, watch)) === 'reconnect') {
-    if (watch.stalls >= DOWNLOAD_RECONNECT.maxStalls) {
-      throw new Error(`Download interrupted (no data received)\n${getZipUrl(env)}`)
-    }
-    // A server that just dropped or refused the connection gets a moment before the next one
-    if (watch.stalls > 0)
-      await delay(DOWNLOAD_RECONNECT.retryDelayMs * watch.stalls, null, { signal })
-  }
-  return checkedZip(partialZipPath(destPath), getZipUrl(env), destPath)
+  const download: Download = { env, destPath, win, signal, state, watch }
+  while (state.verified < state.source.parts.length) await fetchPart(download)
+  return assembleArchive(download)
 }
 
-/** Downloads the archive, or what is missing of it, over one connection. */
-async function downloadOnce(
-  env: Env,
-  destPath: string,
-  win: BrowserWindow,
-  signal: AbortSignal,
-  watch: ConnectionWatch
-): Promise<ConnectionOutcome> {
-  const url = getZipUrl(env)
-  const zipFilePath = partialZipPath(destPath)
-  const meta = readDownloadMeta(destPath)
-  const onDisk = fileSize(zipFilePath)
-  const validator = meta?.etag ?? meta?.lastModified ?? null
-  const resumable =
-    meta !== null && meta.env === env && meta.url === url && onDisk > 0 && validator !== null
+/** Where the install is while files are checked or put together: what is downloaded. */
+function reportStep(
+  { env, destPath, win, state }: Download,
+  key: 'verifying' | 'assembling'
+): void {
+  const downloaded = downloadedBytes(env, destPath, state)
+  sendProgress(win, env, downloadProgress(downloaded, state.source.size), { key })
+}
 
-  if (!resumable) deletePartialDownload(destPath)
-  if (resumable && meta.total > 0 && onDisk >= meta.total) return 'complete'
+/** Downloads the next part, again when it is not the one expected, and records it as checked. */
+async function fetchPart(download: Download): Promise<void> {
+  const { env, destPath, state, signal, watch } = download
+  const index = state.verified
+  const part = state.source.parts[index]
+  const filePath = partPath(env, destPath, index)
+
+  for (let attempt = 0; ; attempt += 1) {
+    while ((await downloadOnce(download, index)) === 'reconnect') {
+      if (watch.stalls >= DOWNLOAD_RECONNECT.maxStalls) {
+        throw new Error(`Download interrupted (no data received)\n${part.url}`)
+      }
+      // A server that just dropped or refused the connection gets a moment before the next one
+      if (watch.stalls > 0)
+        await delay(DOWNLOAD_RECONNECT.retryDelayMs * watch.stalls, null, { signal })
+    }
+    if (await isPartValid(download, index)) break
+    fs.rmSync(filePath, { force: true })
+    state.validator = null
+    writeDownloadState(env, destPath, state)
+    if (attempt >= GAME_PART_RETRIES) throw new Error(`Corrupted download\n${part.url}`)
+    console.warn('[Download] Part downloaded again, its check failed:', part.url)
+  }
+
+  if (part.size === 0) {
+    // The server never said: known now that it is there
+    part.size = fileSize(filePath)
+    state.source.size = partsSize(state.source.parts, 0, state.source.parts.length)
+  }
+  state.verified = index + 1
+  state.validator = null
+  writeDownloadState(env, destPath, state)
+}
+
+/** Whether a downloaded part has the size and SHA-256 expected, when they are known. */
+async function isPartValid(download: Download, index: number): Promise<boolean> {
+  const { size, sha256 } = download.state.source.parts[index]
+  const filePath = partPath(download.env, download.destPath, index)
+  if (size > 0 && fileSize(filePath) !== size) return false
+  if (sha256 === null) return true
+  reportStep(download, 'verifying')
+  return (await sha256File(filePath, download.signal)) === sha256
+}
+
+/** Puts the parts together and checks the whole archive; a wrong one is removed. */
+async function assembleArchive(download: Download): Promise<string> {
+  const { env, destPath, state, signal } = download
+  const { parts, sha256 } = state.source
+  if (parts.length > 1) reportStep(download, 'assembling')
+  const archive = await assembleParts(env, destPath, state, signal)
+
+  // A single part is the archive, already checked
+  if (sha256 !== null && !(parts.length === 1 && parts[0].sha256 === sha256)) {
+    reportStep(download, 'verifying')
+    if ((await sha256File(archive, signal)) !== sha256) {
+      deletePartialDownload(env, destPath)
+      throw new Error(`Corrupted archive\n${parts[0].url}`)
+    }
+  }
+  checkedZip(archive, parts[0].url, env, destPath)
+  state.ready = true
+  writeDownloadState(env, destPath, state)
+  return archive
+}
+
+/** Downloads a part, or what is missing of it, over one connection. */
+async function downloadOnce(download: Download, index: number): Promise<ConnectionOutcome> {
+  const { env, destPath, win, signal, state, watch } = download
+  const { source } = state
+  const part = source.parts[index]
+  const { url } = part
+  const filePath = partPath(env, destPath, index)
+  // What was received of the parts before this one
+  const before = partsSize(source.parts, 0, index)
+  const onDisk = fileSize(filePath)
+  const validator = state.validator?.etag ?? state.validator?.lastModified ?? null
+  // A part checked afterwards can always be resumed; another only if the server says it is the same
+  const checked = part.sha256 !== null
+  const resumable = onDisk > 0 && (checked || validator !== null)
+
+  if (!resumable) fs.rmSync(filePath, { force: true })
+  if (resumable && part.size > 0 && onDisk >= part.size) return 'complete'
 
   let response: Awaited<ReturnType<typeof axios.get<NodeJS.ReadableStream & { destroy(): void }>>>
   try {
@@ -152,7 +278,8 @@ async function downloadOnce(
         'User-Agent': DOWNLOAD_USER_AGENT,
         Accept: 'application/zip, application/octet-stream, */*',
         // If-Range: the server sends the rest only if the archive did not change, else all of it
-        ...(resumable ? { Range: `bytes=${onDisk}-`, 'If-Range': validator } : {})
+        ...(resumable ? { Range: `bytes=${onDisk}-` } : {}),
+        ...(resumable && !checked ? { 'If-Range': validator } : {})
       },
       validateStatus: (s) => (s >= 200 && s < 300) || s === 416
     })
@@ -182,7 +309,7 @@ async function downloadOnce(
   ) {
     // The part on disk does not match the archive served: start over
     response.data.destroy()
-    deletePartialDownload(destPath)
+    fs.rmSync(filePath, { force: true })
     return 'reconnect'
   }
   if (response.status !== 200 && !append) {
@@ -190,39 +317,41 @@ async function downloadOnce(
     throw new Error(`Download rejected (HTTP ${response.status})\n${url}`)
   }
 
-  let total: number
-  let downloaded: number
-  let canResume: boolean
+  let downloaded = before
+  let canResume = true
   if (append) {
-    total = meta.total
-    downloaded = onDisk
-    canResume = true
+    downloaded += onDisk
   } else {
-    total = Number(response.headers['content-length'] ?? 0)
-    downloaded = 0
+    if (onDisk > 0) fs.rmSync(filePath, { force: true })
     const header = (name: string): string | null => {
       const value = response.headers[name]
       return typeof value === 'string' ? value : null
     }
     const etag = header('etag')
     const lastModified = header('last-modified')
-    canResume = (etag ?? lastModified) !== null
-    writeDownloadMeta(destPath, { env, url, etag, lastModified, total })
+    canResume = checked || (etag ?? lastModified) !== null
+    state.validator = { etag, lastModified }
+    if (!checked) {
+      part.size = Number(response.headers['content-length'] ?? 0)
+      source.size = partsSize(source.parts, 0, source.parts.length)
+    }
+    writeDownloadState(env, destPath, state)
   }
 
   // What is left to download must fit on the disk (ADR 0047)
+  const total = source.size
   if (total > 0) {
-    const missing = total - downloaded
+    const needed = spaceNeeded(env, destPath, state)
     const available = await freeBytes(destPath)
-    if (available < missing) {
+    if (available < needed) {
       response.data.destroy()
-      throw new DiskFullError(missing, available)
+      throw new DiskFullError(needed, available)
     }
   }
 
-  const writer = fs.createWriteStream(zipFilePath, { flags: append ? 'a' : 'w' })
+  const writer = fs.createWriteStream(filePath, { flags: append ? 'a' : 'w' })
   const lastReport = { bytes: downloaded, at: 0 }
-  reportDownload(win, downloaded, total, lastReport)
+  reportDownload(win, env, downloaded, total, lastReport)
 
   return new Promise<ConnectionOutcome>((resolve, reject) => {
     const stream = response.data
@@ -298,7 +427,7 @@ async function downloadOnce(
         stream.pause()
         writer.once('drain', () => stream.resume())
       }
-      reportDownload(win, downloaded, total, lastReport)
+      reportDownload(win, env, downloaded, total, lastReport)
     })
 
     let ended = false
@@ -312,13 +441,12 @@ async function downloadOnce(
   })
 }
 
-/** The downloaded ZIP, checked; a file that is not a ZIP is removed (it cannot be resumed). */
-function checkedZip(zipFilePath: string, url: string, destPath: string): string {
+/** Refuses a file that is not a ZIP, removed since it cannot be resumed. */
+function checkedZip(zipFilePath: string, url: string, env: Env, destPath: string): void {
   try {
     assertIsZipFile(zipFilePath, url)
   } catch (err) {
-    deletePartialDownload(destPath)
+    deletePartialDownload(env, destPath)
     throw err
   }
-  return zipFilePath
 }

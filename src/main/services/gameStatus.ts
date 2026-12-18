@@ -1,16 +1,20 @@
 import { ipcMain } from 'electron'
 import {
-  getApiBase,
   ENDPOINTS,
-  getAuthStatusComponentId,
-  getStatusComponentId,
+  getApiBase,
+  getGameReleasesRepo,
+  getStatusBase,
+  getStatusComponentIds,
   getStatusMetricId
 } from '../config/api'
-import { HTTP_TIMEOUT_MS } from '../config/constants'
+import {
+  HTTP_TIMEOUT_MS,
+  STATUS_COMPONENTS_CACHE_MS,
+  STATUS_PLAYERS_MAX_AGE_MS
+} from '../config/constants'
 import type { Env } from '@shared/types/env'
-import type { GameStatusResult, ServerStatusValue } from '@shared/types/game'
-
-export type { GameStatusResult, ServerStatusValue } from '@shared/types/game'
+import type { ServerStatusValue, StatusComponent, UniverseStatusResult } from '@shared/types/game'
+import { readGameRelease } from './gameRelease'
 
 const STATUS_MAP: Record<number, ServerStatusValue> = {
   1: 'online',
@@ -29,54 +33,43 @@ async function fetchWithTimeout(url: string, timeoutMs = HTTP_TIMEOUT_MS.api): P
   })
 }
 
-/** Parses Cachet component status JSON into a numeric value and label. */
-function parseCachetComponentStatus(json: unknown): { value: number | undefined; label: string } {
-  if (!json || typeof json !== 'object') return { value: undefined, label: 'invalid_json' }
-  const root = json as Record<string, unknown>
-  const data = root.data as Record<string, unknown> | undefined
-  const attrs = data?.attributes as Record<string, unknown> | undefined
-  const statusObj = attrs?.status as Record<string, unknown> | undefined
-  const raw = statusObj?.value
-  const human = statusObj?.human
-  const n = typeof raw === 'number' ? raw : Number(raw)
-  const label = typeof human === 'string' ? human : String(human ?? '')
-  return {
-    value: Number.isFinite(n) ? n : undefined,
-    label
+/** The status of each component in a Cachet `/api/components` answer, by id. */
+function parseComponents(json: unknown): Map<number, ServerStatusValue> {
+  const data = (json as { data?: unknown } | null)?.data
+  const statuses = new Map<number, ServerStatusValue>()
+  if (!Array.isArray(data)) return statuses
+  for (const item of data as { attributes?: { id?: unknown; status?: { value?: unknown } } }[]) {
+    const id = Number(item?.attributes?.id)
+    const value = Number(item?.attributes?.status?.value)
+    if (Number.isFinite(id)) statuses.set(id, STATUS_MAP[value] ?? 'unknown')
   }
+  return statuses
 }
 
-/**
- * Fetches server operational status from the status API; `reached` is false when the status page
- * did not answer (rate limit, error, timeout), so the renderer keeps the last status it read.
- */
-async function fetchStatus(
-  apiBase: string,
-  componentId: number
-): Promise<{ status: ServerStatusValue; label: string; reached: boolean }> {
-  try {
-    const url = ENDPOINTS.status(apiBase, componentId)
-    const res = await fetchWithTimeout(url)
-    if (!res.ok) return { status: 'unknown', label: `HTTP ${res.status}`, reached: false }
+/** The status page's components read last, shared by both universes for a few seconds. */
+const componentReads = new Map<
+  string,
+  { at: number; read: Promise<Map<number, ServerStatusValue> | null> }
+>()
 
-    const json: unknown = await res.json()
-    const { value, label } = parseCachetComponentStatus(json)
+/** Every component of a status page, null when it did not answer (ADR 0055). */
+function fetchComponents(statusBase: string): Promise<Map<number, ServerStatusValue> | null> {
+  const last = componentReads.get(statusBase)
+  if (last && Date.now() - last.at < STATUS_COMPONENTS_CACHE_MS) return last.read
 
-    if (value === undefined) {
-      console.warn('[GameStatus] Unreadable component status', { url, label })
-      return { status: 'unknown', label: label || 'parse_error', reached: true }
-    }
-
-    const mapped = STATUS_MAP[value]
-    if (!mapped) {
-      console.warn('[GameStatus] Unknown status value', { url, value, label })
-      return { status: 'unknown', label, reached: true }
-    }
-    return { status: mapped, label, reached: true }
-  } catch (err) {
-    console.warn('[GameStatus] Status fetch failed', err)
-    return { status: 'unknown', label: 'fetch_error', reached: false }
-  }
+  const read = fetchWithTimeout(ENDPOINTS.statusComponents(statusBase))
+    .then(async (res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      return parseComponents(await res.json())
+    })
+    .catch((err: unknown) => {
+      console.warn('[GameStatus] Status page not read:', err)
+      // Asked again at the next read
+      componentReads.delete(statusBase)
+      return null
+    })
+  componentReads.set(statusBase, { at: Date.now(), read })
+  return read
 }
 
 /** Resolves numeric id from a Cachet metric point entry (`id` or `attributes.id`). */
@@ -89,15 +82,19 @@ function metricPointId(entry: Record<string, unknown>): number {
   return Number.isFinite(n) ? n : -1
 }
 
+/** When a point was recorded: Cachet gives `YYYY-MM-DD HH:mm:ss`, in UTC. */
+function metricPointTime(attrs: Record<string, unknown> | undefined): number {
+  const created = (attrs?.created as { string?: unknown } | undefined)?.string
+  return typeof created === 'string' ? Date.parse(`${created.replace(' ', 'T')}Z`) : NaN
+}
+
 /**
- * Parses player count from Cachet `/api/metrics/:id/points`.
- * Uses `attributes.value` on the point with the highest id (latest sample).
+ * Parses player count from Cachet `/api/metrics/:id/points`: the point with the highest id (latest
+ * sample), null when there is none or it is too old at `now` to be the players online (ADR 0055).
  */
-function parseMetricPoints(json: unknown): number {
-  if (!json || typeof json !== 'object') return 0
-  const root = json as { data?: unknown }
-  const arr = root.data
-  if (!Array.isArray(arr) || arr.length === 0) return 0
+function parseMetricPoints(json: unknown, now: number): number | null {
+  const arr = (json as { data?: unknown } | null)?.data
+  if (!Array.isArray(arr)) return null
 
   let latest: Record<string, unknown> | undefined
   let latestId = -1
@@ -112,25 +109,58 @@ function parseMetricPoints(json: unknown): number {
     }
   }
 
-  if (!latest) return 0
-  const attrs = latest.attributes as Record<string, unknown> | undefined
-  const raw = attrs?.value
-  const n = typeof raw === 'number' ? raw : Number(raw)
-  return Number.isFinite(n) ? n : 0
+  const attrs = latest?.attributes as Record<string, unknown> | undefined
+  const age = now - metricPointTime(attrs)
+  if (!(age <= STATUS_PLAYERS_MAX_AGE_MS)) return null
+  const n = Number(attrs?.value)
+  return Number.isFinite(n) ? n : null
 }
 
-/** Fetches the current player count metric. */
-async function fetchPlayers(apiBase: string, metricId: number): Promise<number> {
+/** Fetches the current player count, null when it is not known. */
+async function fetchPlayers(statusBase: string, metricId: number): Promise<number | null> {
   try {
-    const url = ENDPOINTS.metrics(apiBase, metricId)
-    const res = await fetchWithTimeout(url)
-    if (!res.ok) return 0
-
-    const json: unknown = await res.json()
-    return parseMetricPoints(json)
+    const res = await fetchWithTimeout(ENDPOINTS.metrics(statusBase, metricId))
+    if (!res.ok) return null
+    // The server's clock: the player's may be wrong
+    const serverTime = Date.parse(res.headers.get('date') ?? '')
+    return parseMetricPoints(
+      await res.json(),
+      Number.isFinite(serverTime) ? serverTime : Date.now()
+    )
   } catch (err) {
     console.warn('[GameStatus] Metrics fetch failed', err)
-    return 0
+    return null
+  }
+}
+
+/** A value for each component of a universe. */
+function eachComponent(
+  valueOf: (component: StatusComponent) => ServerStatusValue
+): Record<StatusComponent, ServerStatusValue> {
+  return {
+    game: valueOf('game'),
+    auth: valueOf('auth'),
+    services: valueOf('services'),
+    voice: valueOf('voice'),
+    chat: valueOf('chat')
+  }
+}
+
+/** The status page's answer for a universe: its components and the players online (ADR 0055). */
+async function fetchUniverseStatus(env: Env): Promise<UniverseStatusResult> {
+  const base = getStatusBase(env)
+  if (!base) {
+    return { components: eachComponent(() => 'unknown'), players: null, reached: true }
+  }
+  const ids = getStatusComponentIds(env)
+  const [statuses, players] = await Promise.all([
+    fetchComponents(base),
+    fetchPlayers(base, getStatusMetricId(env))
+  ])
+  return {
+    components: eachComponent((component) => statuses?.get(ids[component]) ?? 'unknown'),
+    players,
+    reached: statuses !== null
   }
 }
 
@@ -144,62 +174,37 @@ async function pingAvailability(apiBase: string): Promise<boolean> {
   }
 }
 
-/** Registers IPC handlers for env availability, sign-in server availability and server status. */
+/**
+ * Whether an environment can be used: its API answers or, for one without an API of its own, the
+ * status page or its game releases do (ADR 0053).
+ */
+async function checkAvailability(env: Env): Promise<boolean> {
+  if (!getGameReleasesRepo(env)) {
+    const base = getApiBase(env)
+    return base !== null && (await pingAvailability(base))
+  }
+  const statusBase = getStatusBase(env)
+  const answers = [
+    readGameRelease(env),
+    statusBase ? fetchComponents(statusBase) : Promise.resolve(null)
+  ].map(async (read) => {
+    if ((await read) === null) throw new Error('no answer')
+    return true
+  })
+  return Promise.any(answers).catch(() => false)
+}
+
+/** Registers IPC handlers for env availability and the status of a universe. */
 export function registerGameStatusHandlers(): void {
   ipcMain.removeHandler('env:check-availability')
   ipcMain.handle('env:check-availability', async (): Promise<Record<Env, boolean>> => {
-    const envs: Env[] = ['universe', 'universe-testing']
-
-    const results = await Promise.all(
-      envs.map(async (env) => {
-        const base = getApiBase(env)
-        if (!base) return false
-        return pingAvailability(base)
-      })
-    )
-
-    return {
-      universe: results[0],
-      'universe-testing': results[1]
-    }
-  })
-
-  // The sign-in server has its own status component: down while the universe is up, sign-in is
-  // off; null when the status page did not answer, which does not block it (ADR 0043)
-  ipcMain.removeHandler('env:check-auth-availability')
-  ipcMain.handle(
-    'env:check-auth-availability',
-    async (_event, env: Env): Promise<boolean | null> => {
-      const base = getApiBase(env)
-      if (!base) return false
-      const { status, reached } = await fetchStatus(base, getAuthStatusComponentId(env))
-      if (!reached) return null
-      return status !== 'offline' && status !== 'maintenance'
-    }
-  )
-
-  ipcMain.removeHandler('game:get-server-status')
-  ipcMain.handle('game:get-server-status', async (_event, env: Env): Promise<GameStatusResult> => {
-    const base = getApiBase(env)
-
-    if (!base) {
-      return {
-        status: 'unavailable',
-        statusLabel: 'not_configured',
-        players: 0,
-        available: false,
-        reached: true
-      }
-    }
-
-    const componentId = getStatusComponentId(env)
-    const metricId = getStatusMetricId(env)
-
-    const [{ status, label, reached }, players] = await Promise.all([
-      fetchStatus(base, componentId),
-      fetchPlayers(base, metricId)
+    const [universe, testing] = await Promise.all([
+      checkAvailability('universe'),
+      checkAvailability('universe-testing')
     ])
-
-    return { status, statusLabel: label, players, available: true, reached }
+    return { universe, 'universe-testing': testing }
   })
+
+  ipcMain.removeHandler('game:get-status')
+  ipcMain.handle('game:get-status', (_event, env: Env) => fetchUniverseStatus(env))
 }

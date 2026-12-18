@@ -6,7 +6,10 @@ import * as path from 'path'
 import type { AddressInfo } from 'net'
 import type { BrowserWindow } from 'electron'
 
-vi.mock('./zipUrl', () => ({ getZipUrl: vi.fn() }))
+vi.mock('./archiveSource', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./archiveSource')>()),
+  resolveArchiveSource: vi.fn()
+}))
 // Connections tried again without waiting (ADR 0039)
 vi.mock('../../config/constants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../config/constants')>()
@@ -15,9 +18,15 @@ vi.mock('../../config/constants', async (importOriginal) => {
 // The launcher's data folder, where the game's file list lives (ADR 0038)
 const dataDir = vi.hoisted(() => ({ path: '' }))
 vi.mock('electron', () => ({ app: { getPath: () => dataDir.path } }))
+vi.mock('../game/processWatch', () => ({ isGameRunning: () => false }))
 
 // Free disk space, one value per check: before downloading, then before extracting (ADR 0047)
-const disk = vi.hoisted(() => ({ free: [] as number[], writeFails: false, extractFails: false }))
+const disk = vi.hoisted(() => ({
+  free: [] as number[],
+  writeFails: false,
+  extractFails: false,
+  renameFails: false
+}))
 vi.mock('./disk', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./disk')>()
   return { ...actual, freeBytes: vi.fn(async () => disk.free.shift() ?? Number.MAX_SAFE_INTEGER) }
@@ -33,7 +42,13 @@ vi.mock('fs', async (importOriginal) => {
     disk.writeFails
       ? new Writable({ write: (_chunk, _encoding, done) => done(noSpace()) })
       : actual.createWriteStream(...args)) as typeof actual.createWriteStream
-  return { ...actual, default: { ...actual, createWriteStream }, createWriteStream }
+  // A game folder in use cannot be renamed (Windows)
+  const renameSync = ((...args: Parameters<typeof actual.renameSync>) => {
+    if (disk.renameFails) throw new Error('EBUSY')
+    actual.renameSync(...args)
+  }) as typeof actual.renameSync
+  const mocked = { ...actual, createWriteStream, renameSync }
+  return { ...mocked, default: mocked }
 })
 // …or while it is extracted
 vi.mock('./extract', async (importOriginal) => {
@@ -46,18 +61,18 @@ vi.mock('./extract', async (importOriginal) => {
   }
 })
 
-import { getZipUrl } from './zipUrl'
+import { resolveArchiveSource } from './archiveSource'
 import { cancelInstall, downloadAndInstall, pauseInstall } from './install'
-import { findPendingDownload, writeDownloadMeta } from './partial'
+import { findPendingDownload, partPath, writeDownloadState } from './partial'
 import { readGameFiles } from './gameFiles'
 import { zipOf } from '../../test/zipFixture'
 
-const VERSION_JSON = JSON.stringify({ version: '20261012000000', releaseDate: '2026-10-12' })
+const VERSION_JSON = JSON.stringify({ version: '1.0.0', releaseDate: '2026-10-12' })
 
 // Padded so a download can be stopped half-way
 const ARCHIVE = zipOf({
   'version.json': JSON.stringify({
-    version: '20261012000000',
+    version: '1.0.0',
     releaseDate: '2026-10-12',
     pad: 'x'.repeat(4096)
   })
@@ -71,6 +86,7 @@ let archive: Buffer
 let requests: http.IncomingHttpHeaders[]
 let server: http.Server
 let installPath: string
+let url: string
 const send = vi.fn()
 const win = { isDestroyed: () => false, webContents: { send } } as unknown as BrowserWindow
 
@@ -78,6 +94,7 @@ beforeEach(async () => {
   disk.free = []
   disk.writeFails = false
   disk.extractFails = false
+  disk.renameFails = false
   mode = 'normal'
   archive = ARCHIVE
   requests = []
@@ -121,7 +138,13 @@ beforeEach(async () => {
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address() as AddressInfo
-  vi.mocked(getZipUrl).mockReturnValue(`http://127.0.0.1:${port}/game.zip`)
+  url = `http://127.0.0.1:${port}/game.zip`
+  vi.mocked(resolveArchiveSource).mockImplementation(async () => ({
+    version: null,
+    size: 0,
+    sha256: null,
+    parts: [{ url, size: 0, sha256: null }]
+  }))
 })
 
 afterEach(async () => {
@@ -135,7 +158,7 @@ afterEach(async () => {
 /** Resolves once the download has received its first bytes. */
 const downloading = (): Promise<void> =>
   vi.waitFor(() => {
-    const keys = send.mock.calls.map(([, , label]) => label.key)
+    const keys = send.mock.calls.map(([, , , label]) => label.key)
     if (!keys.includes('downloading')) throw new Error('not downloading yet')
   })
 
@@ -146,7 +169,7 @@ describe('downloadAndInstall', () => {
     const outcome = await downloadAndInstall('universe', installPath, win)
     expect(outcome).toEqual({
       status: 'installed',
-      version: '20261012000000',
+      version: '1.0.0',
       releaseDate: '2026-10-12'
     })
     expect(filesLeft()).toEqual(['DyingStar'])
@@ -174,13 +197,14 @@ describe('downloadAndInstall', () => {
   })
 
   it('downloads it all again when the archive changed', async () => {
-    fs.writeFileSync(path.join(installPath, '__game_download.zip'), ARCHIVE.subarray(0, 100))
-    writeDownloadMeta(installPath, {
-      env: 'universe',
-      url: vi.mocked(getZipUrl)('universe'),
-      etag: '"v0"',
-      lastModified: null,
-      total: ARCHIVE.length + 10
+    fs.writeFileSync(partPath('universe', installPath, 0), ARCHIVE.subarray(0, 100))
+    const size = ARCHIVE.length + 10
+    writeDownloadState('universe', installPath, {
+      source: { version: null, size, sha256: null, parts: [{ url, size, sha256: null }] },
+      verified: 0,
+      joined: 0,
+      ready: false,
+      validator: { etag: '"v0"', lastModified: null }
     })
     expect(await downloadAndInstall('universe', installPath, win)).toMatchObject({
       status: 'installed'
@@ -221,7 +245,7 @@ describe('downloadAndInstall', () => {
     mode = 'trickle'
     await downloadAndInstall('universe', installPath, win)
     const downloads = send.mock.calls
-      .map(([, , label]) => label)
+      .map(([, , , label]) => label)
       .filter((label) => label.key === 'downloading')
     expect(downloads.length).toBeLessThanOrEqual(3)
     expect(downloads.at(-1)).toMatchObject({ downloaded: ARCHIVE.length })
@@ -330,6 +354,57 @@ describe('downloadAndInstall', () => {
       })
       expect(filesLeft()).toEqual(['DyingStar'])
     })
+  })
+
+  it('resumes a testing download paused by a launcher up to 1.2.0', async () => {
+    fs.writeFileSync(path.join(installPath, '__game_download.zip'), ARCHIVE.subarray(0, HALF))
+    fs.writeFileSync(
+      path.join(installPath, '__game_download.json'),
+      JSON.stringify({
+        env: 'universe-testing',
+        url,
+        etag: ETAG,
+        lastModified: null,
+        total: ARCHIVE.length
+      })
+    )
+    expect(findPendingDownload('universe', installPath)).toBeNull()
+    expect(findPendingDownload('universe-testing', installPath)).toMatchObject({
+      downloaded: HALF,
+      total: ARCHIVE.length
+    })
+    expect(await downloadAndInstall('universe-testing', installPath, win)).toMatchObject({
+      status: 'installed'
+    })
+    expect(requests[0].range).toBe(`bytes=${HALF}-`)
+    expect(filesLeft()).toEqual(['DyingStar-Testing'])
+  })
+
+  it('installs both universes in the same folder, at the same time', async () => {
+    const outcomes = await Promise.all([
+      downloadAndInstall('universe', installPath, win),
+      downloadAndInstall('universe-testing', installPath, win)
+    ])
+    expect(outcomes.map(({ status }) => status)).toEqual(['installed', 'installed'])
+    expect(filesLeft()).toEqual(['DyingStar', 'DyingStar-Testing'])
+    // Each progress event says which one it is about
+    expect(new Set(send.mock.calls.map(([, env]) => env))).toEqual(
+      new Set(['universe', 'universe-testing'])
+    )
+  })
+
+  it('does not replace a testing game that could not be moved', async () => {
+    const gameRoot = path.join(installPath, 'DyingStar')
+    fs.mkdirSync(gameRoot)
+    fs.writeFileSync(
+      path.join(gameRoot, 'version.json'),
+      JSON.stringify({ version: '20261012000000' })
+    )
+    disk.renameFails = true
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const outcome = await downloadAndInstall('universe', installPath, win)
+    expect(outcome).toEqual({ status: 'folderInUse' })
+    expect(requests).toHaveLength(0)
   })
 
   it('has nothing to pause once nothing runs', () => {

@@ -1,7 +1,13 @@
 import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
-import { cancelInstall, downloadAndInstall, findPendingDownload, pauseInstall } from '../download'
+import {
+  cancelInstall,
+  downloadAndInstall,
+  findPendingDownload,
+  moveTestingGameWhenIdle,
+  pauseInstall
+} from '../download'
 import { resolveInstalledVersion } from '../download/manifest'
 import { clearDyingStarGodotCaches } from '../godotUserdataCache'
 import type { Env } from '@shared/types/env'
@@ -66,8 +72,9 @@ export function registerFilesHandlers(win: BrowserWindow): void {
     ): Promise<{ version: string; releaseDate: string } | null> => {
       if (!installPath || typeof installPath !== 'string') return null
       const resolvedPath = path.resolve(installPath)
-      if (!isGameInstalledAtPath(resolvedPath)) return null
-      const gameRoot = getGameRoot(resolvedPath)
+      moveTestingGameWhenIdle(resolvedPath)
+      if (!isGameInstalledAtPath(env, resolvedPath)) return null
+      const gameRoot = getGameRoot(env, resolvedPath)
       if (!fs.existsSync(gameRoot)) return null
       return resolveInstalledVersion(env, gameRoot)
     }

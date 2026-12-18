@@ -22,7 +22,7 @@ function parseVersionManifestFile(manifestPath: string): InstallResult | null {
 }
 
 /** Reads the newest `version.json` under the game root (direct path wins ties at same version). */
-function readVersionManifest(gameRoot: string): InstallResult | null {
+export function readVersionManifest(gameRoot: string): InstallResult | null {
   const paths: string[] = []
   const direct = path.join(gameRoot, 'version.json')
   try {
