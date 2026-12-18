@@ -3,7 +3,7 @@ import type { Env } from '@shared/types/env'
 import type { UserInfo } from '@shared/types/auth'
 import type { InstallOutcome, InstallResult, PendingDownload } from '@shared/types/install'
 import type { GameVersionInfo, VersionCheckResult } from '@shared/types/version'
-import type { GameStatusResult, LaunchOptions } from '@shared/types/game'
+import type { UniverseStatusResult, LaunchOptions } from '@shared/types/game'
 import type { GlobalChangelog } from '@shared/types/changelog'
 import type { LauncherUpdateState } from '@shared/types/launcherUpdate'
 import type { InstallProgressLabel } from '@shared/types/installProgress'
@@ -62,9 +62,8 @@ declare global {
       getLauncherUpdateState: () => Promise<LauncherUpdateState>
       onLauncherUpdateState: (callback: (state: LauncherUpdateState) => void) => void
       installLauncherUpdate: () => Promise<boolean>
-      getServerStatus: (env: Env) => Promise<GameStatusResult>
+      getUniverseStatus: (env: Env) => Promise<UniverseStatusResult>
       checkEnvAvailability: () => Promise<Record<Env, boolean>>
-      checkAuthAvailability: (env: Env) => Promise<boolean | null>
       quitApp: () => Promise<void>
       minimizeWindow: () => Promise<void>
       toggleFullscreen: () => Promise<boolean>

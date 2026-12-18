@@ -13,7 +13,17 @@ import GameActionBar from './GameActionBar'
 
 // The status queries have their own tests: here they answer what each test sets
 const status = vi.hoisted(() => ({
-  server: { status: 'online' as ServerStatusValue, players: 2 },
+  server: {
+    status: 'online' as ServerStatusValue,
+    components: {
+      game: 'online' as ServerStatusValue,
+      auth: 'online' as ServerStatusValue,
+      services: 'online' as ServerStatusValue,
+      voice: 'online' as ServerStatusValue,
+      chat: 'online' as ServerStatusValue
+    },
+    players: 2
+  },
   authUp: true,
   latest: { version: null as string | null, releaseDate: null as string | null }
 }))
@@ -54,7 +64,11 @@ function account(status: 'connected' | 'disconnected' | 'loading', sessionExpire
 
 /** The testing server's status. */
 function server(value: ServerStatusValue): void {
-  status.server = { status: value, players: 2 }
+  status.server = {
+    ...status.server,
+    status: value,
+    components: { ...status.server.components, game: value }
+  }
 }
 
 /** The latest testing build online. */
@@ -316,6 +330,12 @@ describe('GameActionBar', () => {
     await userEvent.keyboard('{Escape}')
     await userEvent.click(screen.getByRole('button', { name: 'Install' }))
     expect(await screen.findByText(/still holds the Universe Testing game/)).toBeInTheDocument()
+  })
+
+  it.each(['degraded', 'unknown'] as const)('lets play while the server is %s', (value) => {
+    server(value)
+    render(<GameActionBar />)
+    expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled()
   })
 
   it('tells the installation failed when nothing could be kept', async () => {

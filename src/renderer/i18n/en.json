@@ -130,7 +130,7 @@
       "players_one": "{{count}} player online",
       "players_other": "{{count}} players online",
       "status": {
-        "online": "Available",
+        "online": "Operational",
         "degraded": "Issues ongoing",
         "offline": "Offline",
         "maintenance": "Under maintenance",
@@ -424,7 +424,18 @@
     },
     "server": {
       "openStatus": "View the server status",
-      "playersUnknown": "— players"
+      "summary": {
+        "available": "Available",
+        "unavailable": "Unavailable",
+        "unknown": "Status unknown"
+      },
+      "components": {
+        "game": "Game server",
+        "auth": "Sign-in",
+        "services": "Game services",
+        "voice": "Voice chat",
+        "chat": "Text chat"
+      }
     },
     "action": {
       "unavailable": {

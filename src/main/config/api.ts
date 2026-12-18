@@ -1,4 +1,5 @@
 import type { Env } from '@shared/types/env'
+import type { StatusComponent } from '@shared/types/game'
 
 /** A base URL from a variable: trimmed, without its last slash, null when empty. */
 function baseUrl(raw: string | undefined): string | null {
@@ -86,7 +87,7 @@ export function getTestingZipUrlForPlatform(platform: NodeJS.Platform): string |
 }
 
 /** Derives the status subdomain from the main API base URL. */
-export function getStatusBase(apiBase: string): string {
+function statusBaseFromApi(apiBase: string): string {
   try {
     const url = new URL(apiBase)
     if (!url.hostname.startsWith('status.')) {
@@ -98,46 +99,56 @@ export function getStatusBase(apiBase: string): string {
   }
 }
 
+/** Status page (Cachet) of an environment (ADR 0053), derived from its API base when not set. */
+export function getStatusBase(env: Env): string | null {
+  const own = baseUrl(
+    env === 'universe'
+      ? import.meta.env.VITE_STATUS_PAGE_UNIVERSE
+      : import.meta.env.VITE_STATUS_PAGE_TESTING
+  )
+  const apiBase = getApiBase(env)
+  return own ?? (apiBase ? statusBaseFromApi(apiBase) : null)
+}
+
 /** Parses a positive Cachet component/metric id from env with fallback. */
 function parseStatusNumericId(raw: string | undefined, fallback: number): number {
   const n = Number(String(raw ?? '').trim())
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback
 }
 
-/** Cachet component id for server status (`/api/components/:id`). */
-export function getStatusComponentId(env: Env): number {
-  const raw =
-    env === 'universe'
-      ? import.meta.env.VITE_STATUS_COMPONENT_ID_UNIVERSE
-      : import.meta.env.VITE_STATUS_COMPONENT_ID_TESTING
-  return parseStatusNumericId(raw, 3)
-}
-
-/** Cachet component id of the sign-in server (Keycloak), ADR 0043. */
-export function getAuthStatusComponentId(env: Env): number {
-  const raw =
-    env === 'universe'
-      ? import.meta.env.VITE_STATUS_AUTH_COMPONENT_ID_UNIVERSE
-      : import.meta.env.VITE_STATUS_AUTH_COMPONENT_ID_TESTING
-  return parseStatusNumericId(raw, 4)
+/** Cachet component ids of an environment (ADR 0055). */
+export function getStatusComponentIds(env: Env): Record<StatusComponent, number> {
+  const vars = import.meta.env
+  return env === 'universe'
+    ? {
+        game: parseStatusNumericId(vars.VITE_STATUS_COMPONENT_ID_UNIVERSE, 10),
+        auth: parseStatusNumericId(vars.VITE_STATUS_AUTH_COMPONENT_ID_UNIVERSE, 5),
+        services: parseStatusNumericId(vars.VITE_STATUS_SERVICES_COMPONENT_ID_UNIVERSE, 12),
+        voice: parseStatusNumericId(vars.VITE_STATUS_VOICE_COMPONENT_ID_UNIVERSE, 11),
+        chat: parseStatusNumericId(vars.VITE_STATUS_CHAT_COMPONENT_ID_UNIVERSE, 13)
+      }
+    : {
+        game: parseStatusNumericId(vars.VITE_STATUS_COMPONENT_ID_TESTING, 3),
+        auth: parseStatusNumericId(vars.VITE_STATUS_AUTH_COMPONENT_ID_TESTING, 4),
+        services: parseStatusNumericId(vars.VITE_STATUS_SERVICES_COMPONENT_ID_TESTING, 6),
+        voice: parseStatusNumericId(vars.VITE_STATUS_VOICE_COMPONENT_ID_TESTING, 7),
+        chat: parseStatusNumericId(vars.VITE_STATUS_CHAT_COMPONENT_ID_TESTING, 8)
+      }
 }
 
 /** Cachet metric id for player count (`/api/metrics/:id/points`). */
 export function getStatusMetricId(env: Env): number {
-  const raw =
-    env === 'universe'
-      ? import.meta.env.VITE_STATUS_METRIC_ID_UNIVERSE
-      : import.meta.env.VITE_STATUS_METRIC_ID_TESTING
-  return parseStatusNumericId(raw, 2)
+  return env === 'universe'
+    ? parseStatusNumericId(import.meta.env.VITE_STATUS_METRIC_ID_UNIVERSE, 1)
+    : parseStatusNumericId(import.meta.env.VITE_STATUS_METRIC_ID_TESTING, 2)
 }
 
 /** Endpoint builders derived from a base API URL. */
 export const ENDPOINTS = {
   version: (base: string): string => `${base}/version`,
-  status: (base: string, componentId: number): string =>
-    `${getStatusBase(base)}/api/components/${componentId}`,
-  metrics: (base: string, metricId: number): string =>
-    `${getStatusBase(base)}/api/metrics/${metricId}/points?sort=-id`,
+  statusComponents: (statusBase: string): string => `${statusBase}/api/components?per_page=100`,
+  metrics: (statusBase: string, metricId: number): string =>
+    `${statusBase}/api/metrics/${metricId}/points?sort=-id`,
   zipWin32: (base: string): string => `${base}/game/latest-windows.zip`,
   zipLinux: (base: string): string => `${base}/game/latest-linux.zip`,
   zipDarwin: (base: string): string => `${base}/game/latest-macos.zip`,

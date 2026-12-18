@@ -424,7 +424,18 @@
     },
     "server": {
       "openStatus": "Voir le statut du serveur",
-      "playersUnknown": "— joueurs"
+      "summary": {
+        "available": "Disponible",
+        "unavailable": "Non disponible",
+        "unknown": "Statut inconnu"
+      },
+      "components": {
+        "game": "Serveur de jeu",
+        "auth": "Authentification",
+        "services": "Services de jeu",
+        "voice": "Chat vocal",
+        "chat": "Chat texte"
+      }
     },
     "action": {
       "unavailable": {

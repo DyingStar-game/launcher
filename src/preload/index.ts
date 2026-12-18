@@ -5,7 +5,7 @@ import type { GameVersionInfo, VersionCheckResult } from '@shared/types/version'
 import type { InstallProgressLabel } from '@shared/types/installProgress'
 import type { InstallOutcome, PendingDownload } from '@shared/types/install'
 import type { UserInfo } from '@shared/types/auth'
-import type { GameStatusResult, LaunchOptions } from '@shared/types/game'
+import type { UniverseStatusResult, LaunchOptions } from '@shared/types/game'
 import type { GlobalChangelog } from '@shared/types/changelog'
 import type { LauncherUpdateState } from '@shared/types/launcherUpdate'
 import type {
@@ -120,20 +120,13 @@ const api = {
    */
   installLauncherUpdate: (): Promise<boolean> => ipcRenderer.invoke('launcher:install-update'),
 
-  /** Fetches server status and connected player count for an environment. */
-  getServerStatus: (env: Env): Promise<GameStatusResult> =>
-    ipcRenderer.invoke('game:get-server-status', env),
+  /** Reads an environment's status components and number of players (ADR 0055). */
+  getUniverseStatus: (env: Env): Promise<UniverseStatusResult> =>
+    ipcRenderer.invoke('game:get-status', env),
 
-  /** Pings each env API `/version` to determine runtime availability at startup. */
+  /** Checks which environments answer, to determine runtime availability at startup. */
   checkEnvAvailability: (): Promise<Record<Env, boolean>> =>
     ipcRenderer.invoke('env:check-availability'),
-
-  /**
-   * Whether the status page reports an environment's sign-in server up (ADR 0043), null when it
-   * did not answer.
-   */
-  checkAuthAvailability: (env: Env): Promise<boolean | null> =>
-    ipcRenderer.invoke('env:check-auth-availability', env),
 
   /** Quits the entire application. */
   quitApp: (): Promise<void> => ipcRenderer.invoke('app:quit'),

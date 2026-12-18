@@ -7,12 +7,14 @@ export interface LaunchOptions {
   vr: boolean
 }
 
-/** Server status and player count returned to the renderer. */
-export interface GameStatusResult {
-  status: ServerStatusValue
-  statusLabel: string
-  players: number
-  available: boolean
-  /** False when the status page did not answer (rate limit, error, timeout): the status is not known. */
+/** What the status page follows for a universe, shown on the home page (ADR 0055). */
+export type StatusComponent = 'game' | 'auth' | 'services' | 'voice' | 'chat'
+
+/** A universe's status as the status page gives it. */
+export interface UniverseStatusResult {
+  components: Record<StatusComponent, ServerStatusValue>
+  /** Players online, null when not known (no recent point). */
+  players: number | null
+  /** False when the status page did not answer (rate limit, error, timeout): nothing is known. */
   reached: boolean
 }

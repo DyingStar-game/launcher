@@ -23,6 +23,12 @@ export const GAME_PROCESS_POLL_MS = parsePositiveInt(
 /** How long the latest game release read on GitHub is reused (ADR 0054). */
 export const GAME_RELEASE_CACHE_MS = 5 * 60_000
 
+/** How long the status page's components are reused, both universes sharing a read (ADR 0055). */
+export const STATUS_COMPONENTS_CACHE_MS = 10_000
+
+/** Past this age, the last number of players read is not shown any more (ADR 0055). */
+export const STATUS_PLAYERS_MAX_AGE_MS = 15 * 60_000
+
 /** Install layout: each universe's subdirectory inside the user-chosen install path (ADR 0053). */
 export const GAME_INSTALL_SUBDIRS: Record<Env, string> = {
   universe: (import.meta.env.VITE_GAME_INSTALL_SUBDIR ?? '').trim() || 'DyingStar',
