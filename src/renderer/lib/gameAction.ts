@@ -60,6 +60,8 @@ export function canStopInstall(step: InstallProgressLabel | null): boolean {
     step.key === 'connecting' ||
     step.key === 'checkingUpdates' ||
     step.key === 'downloading' ||
-    step.key === 'downloadingIndeterminate'
+    step.key === 'downloadingIndeterminate' ||
+    step.key === 'verifying' ||
+    step.key === 'assembling'
   )
 }

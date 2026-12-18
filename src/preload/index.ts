@@ -56,12 +56,17 @@ const api = {
   pendingDownload: (env: Env, installPath: string): Promise<PendingDownload | null> =>
     ipcRenderer.invoke('files:pending-download', env, installPath),
 
-  /** Subscribes to install/download progress events (0–100 and structured label). */
-  onInstallProgress: (callback: (progress: number, label: InstallProgressLabel) => void): void => {
+  /** Subscribes to the installs' progress events: environment, 0–100 and structured label. */
+  onInstallProgress: (
+    callback: (env: Env, progress: number, label: InstallProgressLabel) => void
+  ): void => {
     ipcRenderer.removeAllListeners('files:progress')
-    ipcRenderer.on('files:progress', (_event, progress: number, label: InstallProgressLabel) => {
-      callback(progress, label)
-    })
+    ipcRenderer.on(
+      'files:progress',
+      (_event, env: Env, progress: number, label: InstallProgressLabel) => {
+        callback(env, progress, label)
+      }
+    )
   },
 
   /** Fetches the centralised changelog JSON. */

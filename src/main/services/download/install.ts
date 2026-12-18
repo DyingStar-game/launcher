@@ -1,14 +1,12 @@
 import * as fs from 'fs'
-import * as path from 'path'
 import type { BrowserWindow } from 'electron'
-import { GAME_INSTALL_SUBDIR } from '../../config/constants'
 import type { Env } from '@shared/types/env'
 import type { InstallOutcome } from '@shared/types/install'
 import { downloadZip } from './zipFetch'
 import { extractZip } from './extract'
 import { resolveInstalledVersion } from './manifest'
 import { sendProgress } from './progress'
-import { deletePartialDownload, fileSize, partialZipPath, readDownloadMeta } from './partial'
+import { deletePartialDownload, readDownloadState, spaceNeeded } from './partial'
 import {
   gameFilesSize,
   listArchiveFiles,
@@ -17,6 +15,8 @@ import {
   writeGameFiles
 } from './gameFiles'
 import { DiskFullError, freeBytes, isNoSpace } from './disk'
+import { getGameRoot, holdsOtherUniverse, moveTestingGame } from '../game/paths'
+import { isGameRunning } from '../game/processWatch'
 
 /** Why a download was stopped by the player (ADR 0036). */
 type StopReason = 'paused' | 'cancelled'
@@ -48,25 +48,38 @@ export function cancelInstall(env: Env, installPath: string): boolean {
     install.controller.abort('cancelled' satisfies StopReason)
     return true
   }
-  deletePartialDownload(installPath)
+  deletePartialDownload(env, installPath)
   return true
+}
+
+/**
+ * Gives an existing testing game its own folder (ADR 0053), unless a game runs or is being
+ * extracted: it is tried again later.
+ */
+export function moveTestingGameWhenIdle(installPath: string): void {
+  if (isGameRunning() || [...running.values()].some((install) => install.extracting)) return
+  moveTestingGame(installPath)
 }
 
 type DiskFull = Extract<InstallOutcome, { status: 'diskFull' }>
 
 /** The lack of space a download failure means, or null when it is another failure (ADR 0047). */
-async function downloadDiskFull(err: unknown, installPath: string): Promise<DiskFull | null> {
+async function downloadDiskFull(
+  err: unknown,
+  env: Env,
+  installPath: string
+): Promise<DiskFull | null> {
   if (err instanceof DiskFullError) {
     return { status: 'diskFull', needed: err.needed, available: err.available }
   }
   if (!isNoSpace(err)) return null
-  const total = readDownloadMeta(installPath)?.total ?? 0
-  const missing = Math.max(0, total - fileSize(partialZipPath(installPath)))
-  return { status: 'diskFull', needed: missing, available: await freeBytes(installPath) }
+  const state = readDownloadState(env, installPath)
+  const needed = state ? spaceNeeded(env, installPath, state) : 0
+  return { status: 'diskFull', needed, available: await freeBytes(installPath) }
 }
 
 /**
- * Downloads the game ZIP (resuming a partial one), extracts it, and returns the installed version
+ * Downloads the game archive (resuming a partial one), extracts it, and returns the installed version
  * info, or how the player stopped it. The installed game is only replaced once the ZIP is complete
  * and its files fit on the disk; a lack of space keeps the ZIP, to resume (ADR 0047).
  */
@@ -80,6 +93,10 @@ export async function downloadAndInstall(
     fs.mkdirSync(installPath, { recursive: true })
   }
 
+  moveTestingGameWhenIdle(installPath)
+  // Its files would be replaced by this universe's
+  if (holdsOtherUniverse(env, installPath)) return { status: 'folderInUse' }
+
   const install = { controller: new AbortController(), extracting: false }
   running.set(env, install)
   try {
@@ -90,23 +107,23 @@ export async function downloadAndInstall(
       const { signal } = install.controller
       if (!signal.aborted) {
         // Kept on disk: the download can be resumed
-        const diskFull = await downloadDiskFull(err, installPath)
+        const diskFull = await downloadDiskFull(err, env, installPath)
         if (diskFull) return diskFull
         throw err
       }
       if ((signal.reason as StopReason) === 'cancelled') {
-        deletePartialDownload(installPath)
+        deletePartialDownload(env, installPath)
         return { status: 'cancelled' }
       }
       return { status: 'paused' }
     }
 
     install.extracting = true
-    const gameRoot = path.join(installPath, GAME_INSTALL_SUBDIR)
+    const gameRoot = getGameRoot(env, installPath)
     let archive: Awaited<ReturnType<typeof listArchiveFiles>> | null = null
     let installedFiles: string[] = []
     try {
-      sendProgress(win, 68, { key: 'preparing' })
+      sendProgress(win, env, 68, { key: 'preparing' })
       archive = await listArchiveFiles(zipFilePath)
       const archiveFiles = archive.files
       installedFiles = readGameFiles(gameRoot) ?? []
@@ -121,15 +138,15 @@ export async function downloadAndInstall(
       removeGameFiles(gameRoot, installedFiles)
       fs.mkdirSync(gameRoot, { recursive: true })
 
-      await extractZip(zipFilePath, gameRoot, win)
+      await extractZip(zipFilePath, gameRoot, win, env)
       writeGameFiles(gameRoot, archiveFiles)
-      sendProgress(win, 99, { key: 'cleaning' })
-      deletePartialDownload(installPath)
+      sendProgress(win, env, 99, { key: 'cleaning' })
+      deletePartialDownload(env, installPath)
       const manifest = await resolveInstalledVersion(env, gameRoot)
       if (!manifest) {
         throw new Error('Installation finished but version.json was not found in the game folder.')
       }
-      sendProgress(win, 100, { key: 'completeInstall', version: manifest.version })
+      sendProgress(win, env, 100, { key: 'completeInstall', version: manifest.version })
       return { status: 'installed', ...manifest }
     } catch (err) {
       if (archive && isNoSpace(err)) {
@@ -141,7 +158,7 @@ export async function downloadAndInstall(
           available: await freeBytes(installPath)
         }
       }
-      deletePartialDownload(installPath)
+      deletePartialDownload(env, installPath)
       throw err
     }
   } finally {

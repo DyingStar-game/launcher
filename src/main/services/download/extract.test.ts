@@ -15,7 +15,7 @@ const win = { isDestroyed: () => false, webContents: { send } } as unknown as Br
 async function extract(files: Record<string, string>): Promise<void> {
   const zipPath = path.join(dir, 'game.zip')
   fs.writeFileSync(zipPath, zipOf(files))
-  await extractZip(zipPath, dest, win)
+  await extractZip(zipPath, dest, win, 'universe')
 }
 
 beforeEach(() => {
@@ -35,7 +35,7 @@ describe('extractZip', () => {
 
     expect(fs.readFileSync(path.join(dest, 'data', 'a.pck'), 'utf8')).toBe('a')
     expect(fs.readFileSync(path.join(dest, 'version.json'), 'utf8')).toBe('{}')
-    const labels = send.mock.calls.map(([, , label]) => label)
+    const labels = send.mock.calls.map(([, , , label]) => label)
     expect(labels.at(-1)).toEqual({ key: 'extracting', current: 2, total: 2 })
   })
 

@@ -1,5 +1,10 @@
 import type { Env } from '@shared/types/env'
 
+/** A base URL from a variable: trimmed, without its last slash, null when empty. */
+function baseUrl(raw: string | undefined): string | null {
+  return (raw ?? '').trim().replace(/\/$/, '') || null
+}
+
 /**
  * Returns the API base URL for an environment, or null when unset.
  */
@@ -44,6 +49,11 @@ export function getSocialBase(env: Env): string | null {
 
   const trimmed = (raw ?? SOCIAL_BASE_DEFAULTS[env]).trim().replace(/\/$/, '')
   return trimmed || null
+}
+
+/** GitHub repository an environment's game releases are published on (ADR 0054), or null. */
+export function getGameReleasesRepo(env: Env): string | null {
+  return env === 'universe' ? baseUrl(import.meta.env.VITE_GAME_RELEASES_REPO_UNIVERSE) : null
 }
 
 /** Picks the platform-specific ZIP URL from env overrides. */

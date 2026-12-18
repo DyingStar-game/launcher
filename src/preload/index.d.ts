@@ -45,7 +45,9 @@ declare global {
       pauseInstall: (env: Env) => Promise<boolean>
       cancelInstall: (env: Env, installPath: string) => Promise<boolean>
       pendingDownload: (env: Env, installPath: string) => Promise<PendingDownload | null>
-      onInstallProgress: (callback: (progress: number, label: InstallProgressLabel) => void) => void
+      onInstallProgress: (
+        callback: (env: Env, progress: number, label: InstallProgressLabel) => void
+      ) => void
       fetchChangelog: () => Promise<GlobalChangelog | null>
       resolveInstalledVersion: (env: Env, installPath: string) => Promise<InstallResult | null>
       clearGodotGameCache: () => Promise<{

@@ -46,6 +46,8 @@ describe('canStopInstall', () => {
   it('allows pausing until extraction starts', () => {
     expect(canStopInstall({ key: 'downloading', downloaded: 1, total: 2 })).toBe(true)
     expect(canStopInstall({ key: 'connecting' })).toBe(true)
+    expect(canStopInstall({ key: 'verifying' })).toBe(true)
+    expect(canStopInstall({ key: 'assembling' })).toBe(true)
     expect(canStopInstall({ key: 'preparing' })).toBe(false)
     expect(canStopInstall({ key: 'extracting', current: 1, total: 2 })).toBe(false)
   })

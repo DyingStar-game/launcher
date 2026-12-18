@@ -6,6 +6,7 @@ interface ImportMetaEnv {
   readonly VITE_SOCIAL_BASE_TESTING: string
   readonly VITE_GAME_DOWNLOAD_BASE_UNIVERSE: string
   readonly VITE_GAME_DOWNLOAD_BASE_TESTING: string
+  readonly VITE_GAME_RELEASES_REPO_UNIVERSE: string
   readonly VITE_GAME_ZIP_LINUX: string
   readonly VITE_GAME_ZIP_WINDOWS: string
   readonly VITE_GAME_ZIP_DARWIN: string
@@ -42,6 +43,7 @@ interface ImportMetaEnv {
   readonly VITE_DOWNLOAD_SLOW_BYTES_PER_SECOND: string
   readonly VITE_GAME_PROCESS_POLL_MS: string
   readonly VITE_GAME_INSTALL_SUBDIR: string
+  readonly VITE_GAME_INSTALL_SUBDIR_TESTING: string
   readonly VITE_GAME_EXE_WINDOWS: string
   readonly VITE_GAME_EXE_LINUX: string
   readonly VITE_GAME_EXE_DARWIN: string

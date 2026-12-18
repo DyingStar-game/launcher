@@ -4,6 +4,8 @@
     "checkingUpdates": "Recherche de mises à jour…",
     "downloading": "Téléchargement… ({{downloaded}} / {{total}})",
     "downloadingIndeterminate": "Téléchargement… ({{downloaded}})",
+    "verifying": "Vérification des fichiers…",
+    "assembling": "Assemblage des fichiers…",
     "preparing": "Préparation du dossier du jeu…",
     "extracting": "Extraction… ({{current}} / {{total}} fichiers)",
     "cleaning": "Nettoyage…",
@@ -445,6 +447,7 @@
         "ctaPause": "Pause",
         "interrupted": "Téléchargement interrompu : la progression est conservée.",
         "failed": "L'installation a échoué.",
+        "folderInUse": "Ce dossier contient encore le jeu d'Universe Testing : fermez-le puis réessayez, ou choisissez un autre dossier.",
         "diskFull": "Espace disque insuffisant : {{needed}} nécessaires, {{available}} libres sur ce disque. Libérez de l'espace ou choisissez un autre dossier, puis reprenez."
       },
       "update": {

@@ -304,6 +304,20 @@ describe('GameActionBar', () => {
     expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument()
   })
 
+  it('says the folder still holds the testing game (ADR 0053)', async () => {
+    install.mockResolvedValueOnce('folderInUse')
+    files({ installed: false, version: null })
+    render(
+      <>
+        <GameActionBar />
+        <Toaster />
+      </>
+    )
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(screen.getByRole('button', { name: 'Install' }))
+    expect(await screen.findByText(/still holds the Universe Testing game/)).toBeInTheDocument()
+  })
+
   it('tells the installation failed when nothing could be kept', async () => {
     install.mockResolvedValueOnce('failed')
     files({ installed: false, version: null })

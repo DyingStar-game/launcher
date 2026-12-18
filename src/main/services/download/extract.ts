@@ -3,6 +3,7 @@ import * as path from 'path'
 import { pipeline } from 'stream/promises'
 import StreamZip from 'node-stream-zip'
 import type { BrowserWindow } from 'electron'
+import type { Env } from '@shared/types/env'
 import { sendProgress } from './progress'
 
 /** Absolute path of an entry, refusing one that resolves outside `destPath`. */
@@ -24,9 +25,10 @@ function entryTarget(destPath: string, name: string): string {
 export async function extractZip(
   zipFilePath: string,
   destPath: string,
-  win: BrowserWindow
+  win: BrowserWindow,
+  env: Env
 ): Promise<void> {
-  sendProgress(win, 70, { key: 'extracting', current: 0, total: 0 })
+  sendProgress(win, env, 70, { key: 'extracting', current: 0, total: 0 })
 
   const root = path.resolve(destPath)
   const zip = new StreamZip.async({ file: zipFilePath })
@@ -42,7 +44,7 @@ export async function extractZip(
     for (const [index, { entry, target }] of files.entries()) {
       fs.mkdirSync(path.dirname(target), { recursive: true })
       await pipeline(await zip.stream(entry), fs.createWriteStream(target))
-      sendProgress(win, 70 + ((index + 1) / files.length) * 28, {
+      sendProgress(win, env, 70 + ((index + 1) / files.length) * 28, {
         key: 'extracting',
         current: index + 1,
         total: files.length

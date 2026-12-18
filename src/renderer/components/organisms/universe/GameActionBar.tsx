@@ -150,6 +150,7 @@ export default function GameActionBar(): React.JSX.Element {
       void queryClient.invalidateQueries({ queryKey: versionKeys.game })
       void queryClient.invalidateQueries({ queryKey: changelogKeys.all })
     }
+    if (outcome === 'folderInUse') toast.error(t('universe.action.installing.folderInUse'))
     if (outcome === 'interrupted') toast.error(t('universe.action.installing.interrupted'))
     if (outcome === 'failed') toast.error(t('universe.action.installing.failed'))
   }
