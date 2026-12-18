@@ -1,15 +1,13 @@
-import { getApiBase, ENDPOINTS } from '../../config/api'
+import { getAuthBase } from '../../config/api'
 import { HTTP_TIMEOUT_MS } from '../../config/constants'
 import { AUTH_CLIENT_ID, AUTH_REALM, AUTH_REDIRECT_URI, AUTH_SCOPES } from '../../config/auth'
 import type { Env } from '@shared/types/env'
 import type { TokenSet } from './types'
 import { isValidGameLaunchToken } from './jwt'
 
-/** Resolves the Keycloak base URL for an environment, or null if API base is unset. */
+/** Resolves the Keycloak base URL for an environment, or null if it has none. */
 export function getKeycloakBase(env: Env): string | null {
-  const base = getApiBase(env)
-  if (!base) return null
-  return ENDPOINTS.authBase(base)
+  return getAuthBase(env)
 }
 
 /** Exchanges an authorization code for tokens (PKCE). */

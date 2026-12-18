@@ -32,9 +32,9 @@ export function getDownloadBase(env: Env): string | null {
   return trimmed || getApiBase(env)
 }
 
-/** Default `social` base URL per environment (ADR 0007); production is not deployed yet. */
+/** Default `social` base URL per environment (ADR 0007, 0053). */
 const SOCIAL_BASE_DEFAULTS: Record<Env, string> = {
-  universe: '',
+  universe: 'https://services.dyingstar-game.space/social',
   'universe-testing': 'https://services-preprod.dyingstar-game.space/social'
 }
 
@@ -84,6 +84,17 @@ export function getTestingZipUrlForPlatform(platform: NodeJS.Platform): string |
     linux: (import.meta.env.VITE_GAME_ZIP_TESTING_LINUX ?? '').trim(),
     darwin: (import.meta.env.VITE_GAME_ZIP_TESTING_DARWIN ?? '').trim()
   })
+}
+
+/** Keycloak base URL of an environment (ADR 0053), derived from its API base when not set. */
+export function getAuthBase(env: Env): string | null {
+  const own = baseUrl(
+    env === 'universe'
+      ? import.meta.env.VITE_AUTH_BASE_UNIVERSE
+      : import.meta.env.VITE_AUTH_BASE_TESTING
+  )
+  const apiBase = getApiBase(env)
+  return own ?? (apiBase ? ENDPOINTS.authBase(apiBase) : null)
 }
 
 /** Derives the status subdomain from the main API base URL. */
