@@ -99,6 +99,12 @@ describe('Navbar (rendering)', () => {
     )
   })
 
+  it('draws the logo in the brand yellow, the theme token and not a colour of its own', () => {
+    render(<Navbar />)
+    const logo = screen.getByRole('navigation').querySelector('svg')!
+    expect(style(logo).color).toBe('rgb(255, 186, 8)')
+  })
+
   it("centres the launcher's version on the wordmark's letters", () => {
     act(() => useVersionStore.setState({ currentLauncherVersion: '1.0.1' }))
     render(<Navbar />)
