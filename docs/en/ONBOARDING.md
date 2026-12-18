@@ -156,7 +156,7 @@ Install progress uses **structured keys** (`InstallProgressLabel` in `src/shared
 
 ### Social page
 
-The main process calls the `social` service (`src/main/services/social/`, [ADR 0007](../adr/0007-social-player-side.md)) with the player's Keycloak token. It is available on `universe-testing` (preprod service by default, `VITE_SOCIAL_BASE_TESTING`) and shows "unavailable" on `universe` until production is deployed. Sign in on `universe-testing` to try it. Errors come back as codes, translated under `universe.socialPage.errors.*`.
+The main process calls the `social` service (`src/main/services/social/`, [ADR 0007](../adr/0007-social-player-side.md)) with the player's Keycloak token. It is available on both universes, each with its own service, players and sign-in (`VITE_SOCIAL_BASE_UNIVERSE`, `VITE_SOCIAL_BASE_TESTING`, [ADR 0053](../adr/0053-open-universe.md)). Sign in on `universe-testing` to try it without touching production data. Errors come back as codes, translated under `universe.socialPage.errors.*`.
 
 ### Two game environments
 

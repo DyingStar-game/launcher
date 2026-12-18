@@ -156,7 +156,7 @@ La progression d’installation utilise des **clés structurées** (`InstallProg
 
 ### Page Social
 
-Le process main appelle le service `social` (`src/main/services/social/`, [ADR 0007](../adr/0007-social-player-side.md)) avec le jeton Keycloak du joueur. Il est disponible sur `universe-testing` (service preprod par défaut, `VITE_SOCIAL_BASE_TESTING`) et affiche « indisponible » sur `universe` tant que la prod n’est pas déployée. Connecte-toi sur `universe-testing` pour l’essayer. Les erreurs remontent sous forme de codes, traduits sous `universe.socialPage.errors.*`.
+Le process main appelle le service `social` (`src/main/services/social/`, [ADR 0007](../adr/0007-social-player-side.md)) avec le jeton Keycloak du joueur. Il est disponible sur les deux univers, chacun avec son service, ses joueurs et sa connexion (`VITE_SOCIAL_BASE_UNIVERSE`, `VITE_SOCIAL_BASE_TESTING`, [ADR 0053](../adr/0053-open-universe.md)). Connecte-toi sur `universe-testing` pour l’essayer sans toucher aux données de prod. Les erreurs remontent sous forme de codes, traduits sous `universe.socialPage.errors.*`.
 
 ### Deux environnements jeu
 
