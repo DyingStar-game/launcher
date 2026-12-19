@@ -50,7 +50,10 @@ declare global {
       ) => void
       fetchChangelog: () => Promise<GlobalChangelog | null>
       resolveInstalledVersion: (env: Env, installPath: string) => Promise<InstallResult | null>
-      clearGodotGameCache: () => Promise<{
+      clearGodotGameCache: (
+        env: Env,
+        scope?: 'all' | 'build'
+      ) => Promise<{
         root: string
         removed: string[]
         skipped: string[]
