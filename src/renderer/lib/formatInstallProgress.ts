@@ -27,6 +27,10 @@ export function formatInstallProgress(t: TFunction, label: InstallProgressLabel 
       return t('installProgress.downloadingIndeterminate', {
         downloaded: formatBytes(label.downloaded)
       })
+    case 'verifying':
+      return t('installProgress.verifying')
+    case 'assembling':
+      return t('installProgress.assembling')
     case 'preparing':
       return t('installProgress.preparing')
     case 'extracting':

@@ -6,13 +6,15 @@ export interface InstallResult {
 
 /**
  * How an install or update ended (ADR 0036): done, paused by the player, cancelled, or stopped for
- * lack of disk space, with the bytes needed and free (ADR 0047).
+ * lack of disk space, with the bytes needed and free (ADR 0047), or refused because the folder still
+ * holds the other universe's game (ADR 0053).
  */
 export type InstallOutcome =
   | ({ status: 'installed' } & InstallResult)
   | { status: 'paused' }
   | { status: 'cancelled' }
   | { status: 'diskFull'; needed: number; available: number }
+  | { status: 'folderInUse' }
 
 /** A download left on disk, paused or interrupted, that can be resumed (ADR 0036). */
 export interface PendingDownload {

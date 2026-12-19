@@ -1,14 +1,16 @@
 import { ipcMain, app } from 'electron'
-import { getApiBase, ENDPOINTS } from '../config/api'
+import { getApiBase, getGameReleasesRepo, ENDPOINTS } from '../config/api'
 import { HTTP_TIMEOUT_MS } from '../config/constants'
 import { normalizeGameVersion } from '@shared/gameVersion'
 import type { Env } from '@shared/types/env'
 import type { GameVersionInfo, VersionCheckResult } from '@shared/types/version'
+import { readGameRelease } from './gameRelease'
+import { fetchGithubRepo, githubDay } from './github'
 import { packageDownloadUrl, readPackageType, type ReleaseAsset } from './launcherUpdate/support'
 
 interface RemoteVersionPayload {
   version: string
-  releaseDate: string
+  releaseDate: string | null
 }
 
 interface GitHubLatestReleasePayload {
@@ -28,8 +30,9 @@ function isNewerLauncherVersion(remote: string, local: string): boolean {
   return remote.localeCompare(local, undefined, { numeric: true, sensitivity: 'base' }) > 0
 }
 
-/** Fetches remote game version metadata for an environment. */
-export async function fetchRemoteGameVersion(env: Env): Promise<RemoteVersionPayload | null> {
+/** Latest game version of an environment: its GitHub releases (ADR 0054), or its API. */
+async function fetchRemoteGameVersion(env: Env): Promise<RemoteVersionPayload | null> {
+  if (getGameReleasesRepo(env)) return readGameRelease(env)
   const base = getApiBase(env)
   if (!base) return null
   return fetchGameVersion(ENDPOINTS.version(base))
@@ -49,56 +52,19 @@ async function fetchGameVersion(url: string): Promise<RemoteVersionPayload | nul
   }
 }
 
-/** Parses `owner/repo` from a public GitHub repository page URL. */
-function parseGithubRepoUrl(repoPageUrl: string): { owner: string; repo: string } | null {
-  try {
-    const u = new URL(repoPageUrl.trim())
-    if (u.hostname !== 'github.com') return null
-    const parts = u.pathname.split('/').filter(Boolean)
-    if (parts.length < 2) return null
-    const repo = parts[1].replace(/\.git$/i, '')
-    return { owner: parts[0], repo }
-  } catch {
-    return null
-  }
-}
-
 /** Fetches the latest GitHub release for the launcher repository. */
 async function fetchLatestLauncherReleaseFromGithub(
   repoPageUrl: string
 ): Promise<LauncherReleaseInfo | null> {
-  const parsed = parseGithubRepoUrl(repoPageUrl)
-  if (!parsed) return null
+  const data = await fetchGithubRepo<GitHubLatestReleasePayload>(repoPageUrl, 'releases/latest')
+  const rawTag = data?.tag_name?.trim() ?? ''
+  if (!data || !rawTag) return null
 
-  const apiUrl = `https://api.github.com/repos/${parsed.owner}/${parsed.repo}/releases/latest`
-  const ua = `DyingStar-Launcher/${app.getVersion()}`
-
-  try {
-    const res = await fetch(apiUrl, {
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS.github),
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': ua
-      }
-    })
-    if (res.status === 404) return null
-    if (!res.ok) return null
-
-    const data = (await res.json()) as GitHubLatestReleasePayload
-    const rawTag = data.tag_name?.trim() ?? ''
-    if (!rawTag) return null
-
-    const version = rawTag.startsWith('v') || rawTag.startsWith('V') ? rawTag.slice(1) : rawTag
-    const releaseDate = data.published_at?.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? null
-
-    return { version, releaseDate, assets: data.assets ?? [] }
-  } catch {
-    return null
-  }
+  const version = rawTag.startsWith('v') || rawTag.startsWith('V') ? rawTag.slice(1) : rawTag
+  return { version, releaseDate: githubDay(data.published_at), assets: data.assets ?? [] }
 }
 
-/** Latest game version of each environment, from its API `/version`. */
+/** Latest game version of each environment. */
 async function fetchLatestGameVersions(): Promise<Record<Env, GameVersionInfo>> {
   const envs: Env[] = ['universe', 'universe-testing']
   const payloads = await Promise.all(envs.map((env) => fetchRemoteGameVersion(env)))

@@ -1,5 +1,6 @@
 import type { ServerStatusValue } from '@shared/types/game'
 import type { InstallProgressLabel } from '@shared/types/installProgress'
+import { isOut } from './universeStatus'
 
 /** What the home action bar offers for the active universe, most blocking state first. */
 export type GameAction =
@@ -43,7 +44,8 @@ export function gameAction(state: GameActionState): GameAction {
   if (state.updateAvailable) return 'update'
   if (state.running) return 'running'
   if (state.launching) return 'launching'
-  if (state.serverStatus !== 'online') return 'serverDown'
+  // A partial trouble, or a status not read, does not stop the player (ADR 0055)
+  if (isOut(state.serverStatus)) return 'serverDown'
   if (!state.authAvailable) return 'authDown'
   if (state.accountStatus === 'loading') return 'checkingSession'
   if (state.accountStatus === 'disconnected' || state.sessionExpired) return 'signIn'
@@ -60,6 +62,8 @@ export function canStopInstall(step: InstallProgressLabel | null): boolean {
     step.key === 'connecting' ||
     step.key === 'checkingUpdates' ||
     step.key === 'downloading' ||
-    step.key === 'downloadingIndeterminate'
+    step.key === 'downloadingIndeterminate' ||
+    step.key === 'verifying' ||
+    step.key === 'assembling'
   )
 }

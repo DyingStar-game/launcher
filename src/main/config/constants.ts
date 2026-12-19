@@ -1,3 +1,5 @@
+import type { Env } from '@shared/types/env'
+
 /** Parses a positive integer from an env string with a numeric fallback. */
 export function parsePositiveInt(raw: string | undefined, fallback: number): number {
   const n = Number(raw)
@@ -18,15 +20,33 @@ export const GAME_PROCESS_POLL_MS = parsePositiveInt(
   2_000
 )
 
-/** Install layout: subdirectory name inside the user-chosen install path. */
-export const GAME_INSTALL_SUBDIR =
-  (import.meta.env.VITE_GAME_INSTALL_SUBDIR ?? 'DyingStar').trim() || 'DyingStar'
+/** How long the latest game release read on GitHub is reused (ADR 0054). */
+export const GAME_RELEASE_CACHE_MS = 5 * 60_000
 
-/** Temporary ZIP filename during download. */
-export const GAME_DOWNLOAD_ZIP_NAME = '__game_download.zip'
+/** How long the status page's components are reused, both universes sharing a read (ADR 0055). */
+export const STATUS_COMPONENTS_CACHE_MS = 10_000
 
-/** What identifies a partial download, beside its ZIP, for resuming it (ADR 0036). */
-export const GAME_DOWNLOAD_META_NAME = '__game_download.json'
+/** Past this age, the last number of players read is not shown any more (ADR 0055). */
+export const STATUS_PLAYERS_MAX_AGE_MS = 15 * 60_000
+
+/** Install layout: each universe's subdirectory inside the user-chosen install path (ADR 0053). */
+export const GAME_INSTALL_SUBDIRS: Record<Env, string> = {
+  universe: (import.meta.env.VITE_GAME_INSTALL_SUBDIR ?? '').trim() || 'DyingStar',
+  'universe-testing':
+    (import.meta.env.VITE_GAME_INSTALL_SUBDIR_TESTING ?? '').trim() || 'DyingStar-Testing'
+}
+
+/** Start of the temporary files' names during a download, the environment's name after it. */
+export const GAME_DOWNLOAD_PREFIX = '__game_download'
+
+/** How many times a part that fails its check is downloaded again (ADR 0054). */
+export const GAME_PART_RETRIES = 2
+
+/** Temporary files of a download paused by a launcher up to 1.2.0, converted when found. */
+export const LEGACY_DOWNLOAD = {
+  zip: '__game_download.zip',
+  meta: '__game_download.json'
+} as const
 
 /** Files the launcher extracted into each game folder, removed on update (ADR 0038). */
 export const GAME_FILES_LIST_NAME = 'game-files.json'

@@ -9,7 +9,17 @@ import GameActionBar from './GameActionBar'
 
 // The status queries have their own tests: an online server, an available sign-in
 vi.mock('@hooks/status/useServerStatus', () => ({
-  useServerStatus: () => ({ status: 'online', players: 0 })
+  useServerStatus: () => ({
+    status: 'online',
+    components: {
+      game: 'online',
+      auth: 'online',
+      services: 'degraded',
+      voice: 'online',
+      chat: 'online'
+    },
+    players: 1234
+  })
 }))
 vi.mock('@hooks/status/useAuthAvailability', () => ({ useAuthAvailability: () => true }))
 
@@ -55,6 +65,39 @@ describe('GameActionBar (rendering)', () => {
     expect(install.right).toBe(1024 - 28)
     // A long folder is cut, it does not push the buttons out
     expect(files.right).toBeLessThan(install.left)
+  })
+
+  it('fits the summary and the five components in the bar, the game state keeping room', () => {
+    act(() =>
+      useFilesStore.setState((s) => ({
+        data: {
+          ...s.data,
+          'universe-testing': {
+            ...s.data['universe-testing'],
+            installing: true,
+            progress: 30,
+            progressEvent: { key: 'downloading', downloaded: 6.1e9, total: 14.2e9 },
+            bytesPerSecond: 12e6
+          }
+        }
+      }))
+    )
+    render(<GameActionBar />)
+    const progress = screen.getByRole('progressbar')
+    const bar = box(progress.closest('.h-26')!)
+    const summary = box(screen.getByRole('link', { name: 'Available' }))
+    const items = screen.getAllByRole('listitem').map(box)
+    expect(items).toHaveLength(5)
+    expect(summary.top).toBeGreaterThanOrEqual(bar.top)
+    for (const item of items) {
+      expect(item.bottom).toBeLessThanOrEqual(bar.bottom)
+      expect(item.right).toBeLessThan(box(progress).left)
+    }
+    // Two columns: three components, then two, level with each other
+    expect(items[3].left).toBeGreaterThanOrEqual(items[0].right)
+    expect(items[3].top).toBe(items[0].top)
+    expect(items[0].left).toBe(summary.left)
+    expect(box(progress).width).toBeGreaterThan(150)
   })
 
   it('opens the files panel above its button, inside the window', async () => {

@@ -30,7 +30,9 @@ describe('gameAction', () => {
     [{ running: true, serverStatus: 'offline' }, 'running'],
     [{ launching: true }, 'launching'],
     [{ serverStatus: 'maintenance', accountStatus: 'disconnected' }, 'serverDown'],
-    [{ serverStatus: 'degraded' }, 'serverDown'],
+    [{ serverStatus: 'offline' }, 'serverDown'],
+    [{ serverStatus: 'degraded' }, 'play'],
+    [{ serverStatus: 'unknown' }, 'play'],
     [{ serverStatus: 'offline', authAvailable: false }, 'serverDown'],
     [{ authAvailable: false }, 'authDown'],
     [{ authAvailable: false, accountStatus: 'disconnected' }, 'authDown'],
@@ -46,6 +48,8 @@ describe('canStopInstall', () => {
   it('allows pausing until extraction starts', () => {
     expect(canStopInstall({ key: 'downloading', downloaded: 1, total: 2 })).toBe(true)
     expect(canStopInstall({ key: 'connecting' })).toBe(true)
+    expect(canStopInstall({ key: 'verifying' })).toBe(true)
+    expect(canStopInstall({ key: 'assembling' })).toBe(true)
     expect(canStopInstall({ key: 'preparing' })).toBe(false)
     expect(canStopInstall({ key: 'extracting', current: 1, total: 2 })).toBe(false)
   })

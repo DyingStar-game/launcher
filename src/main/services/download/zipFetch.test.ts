@@ -6,7 +6,10 @@ import * as path from 'path'
 import type { AddressInfo } from 'net'
 import type { BrowserWindow } from 'electron'
 
-vi.mock('./zipUrl', () => ({ getZipUrl: vi.fn() }))
+vi.mock('./archiveSource', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./archiveSource')>()),
+  resolveArchiveSource: vi.fn()
+}))
 // The watchdog's spans shortened, so a test lasts a fraction of a second (ADR 0039)
 vi.mock('../../config/constants', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -20,9 +23,9 @@ vi.mock('../../config/constants', async (importOriginal) => ({
   }
 }))
 
-import { getZipUrl } from './zipUrl'
+import { resolveArchiveSource } from './archiveSource'
 import { downloadZip } from './zipFetch'
-import { partialZipPath } from './partial'
+import { partPath } from './partial'
 
 const ETAG = '"v1"'
 // Starts like a ZIP, which is all the download checks
@@ -87,7 +90,13 @@ beforeEach(async () => {
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const { port } = server.address() as AddressInfo
-  vi.mocked(getZipUrl).mockReturnValue(`http://127.0.0.1:${port}/game.zip`)
+  // Known by its URL only, like the testing archive
+  vi.mocked(resolveArchiveSource).mockImplementation(async () => ({
+    version: null,
+    size: 0,
+    sha256: null,
+    parts: [{ url: `http://127.0.0.1:${port}/game.zip`, size: 0, sha256: null }]
+  }))
 })
 
 afterEach(async () => {
@@ -145,6 +154,6 @@ describe('downloadZip connection watchdog', () => {
     deliveries = ['stall', 'silent']
     await expect(download()).rejects.toThrow('Download interrupted')
     expect(ranges).toEqual([undefined, 'bytes=2048-', 'bytes=2048-'])
-    expect(fs.statSync(partialZipPath(destPath)).size).toBe(2048)
+    expect(fs.statSync(partPath('universe-testing', destPath, 0)).size).toBe(2048)
   })
 })

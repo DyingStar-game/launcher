@@ -60,8 +60,10 @@
   --color-ds-surface-hover: rgba(255, 255, 255, 0.05);
   --color-ds-surface-elevated: rgba(255, 255, 255, 0.03);
   --color-ds-border: #2a2a3a;
-  --color-ds-accent: rgb(255, 186, 8, 0.8);
-  --color-ds-text: rgb(255, 186, 8);
+  /* One brand yellow, opaque: at 80 % the accent (Play, Donate, the logo) read as another yellow than
+     the headings and names over the dark surfaces (playtest 2026-11-24). Hover states dim it (`/80`) */
+  --color-ds-accent: rgb(255, 186, 8);
+  --color-ds-text: var(--color-ds-accent);
   --color-ds-muted: #6b6b80;
   /* Long reading text and its secondary text, on dark surfaces (ADR 0051) */
   --color-ds-body: #dcdce6;

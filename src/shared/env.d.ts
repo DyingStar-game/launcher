@@ -2,10 +2,13 @@
 interface ImportMetaEnv {
   readonly VITE_API_BASE_UNIVERSE: string
   readonly VITE_API_BASE_TESTING: string
+  readonly VITE_AUTH_BASE_UNIVERSE: string
+  readonly VITE_AUTH_BASE_TESTING: string
   readonly VITE_SOCIAL_BASE_UNIVERSE: string
   readonly VITE_SOCIAL_BASE_TESTING: string
   readonly VITE_GAME_DOWNLOAD_BASE_UNIVERSE: string
   readonly VITE_GAME_DOWNLOAD_BASE_TESTING: string
+  readonly VITE_GAME_RELEASES_REPO_UNIVERSE: string
   readonly VITE_GAME_ZIP_LINUX: string
   readonly VITE_GAME_ZIP_WINDOWS: string
   readonly VITE_GAME_ZIP_DARWIN: string
@@ -28,6 +31,12 @@ interface ImportMetaEnv {
   readonly VITE_STATUS_METRIC_ID_TESTING: string
   readonly VITE_STATUS_AUTH_COMPONENT_ID_UNIVERSE: string
   readonly VITE_STATUS_AUTH_COMPONENT_ID_TESTING: string
+  readonly VITE_STATUS_SERVICES_COMPONENT_ID_UNIVERSE: string
+  readonly VITE_STATUS_SERVICES_COMPONENT_ID_TESTING: string
+  readonly VITE_STATUS_VOICE_COMPONENT_ID_UNIVERSE: string
+  readonly VITE_STATUS_VOICE_COMPONENT_ID_TESTING: string
+  readonly VITE_STATUS_CHAT_COMPONENT_ID_UNIVERSE: string
+  readonly VITE_STATUS_CHAT_COMPONENT_ID_TESTING: string
   readonly VITE_STATUS_PAGE_UNIVERSE: string
   readonly VITE_STATUS_PAGE_TESTING: string
   readonly VITE_SERVER_STATUS_POLL_MINUTES: string
@@ -42,6 +51,7 @@ interface ImportMetaEnv {
   readonly VITE_DOWNLOAD_SLOW_BYTES_PER_SECOND: string
   readonly VITE_GAME_PROCESS_POLL_MS: string
   readonly VITE_GAME_INSTALL_SUBDIR: string
+  readonly VITE_GAME_INSTALL_SUBDIR_TESTING: string
   readonly VITE_GAME_EXE_WINDOWS: string
   readonly VITE_GAME_EXE_LINUX: string
   readonly VITE_GAME_EXE_DARWIN: string

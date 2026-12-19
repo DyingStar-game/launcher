@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, renderHook, waitFor, type RenderHookResult } from '@testing-library/react'
 import type { Env } from '@shared/types/env'
-import type { GameStatusResult, ServerStatusValue } from '@shared/types/game'
+import type { UniverseStatusResult, ServerStatusValue } from '@shared/types/game'
 import { createQueryClient } from '@lib/queryClient'
 import { statusKeys, statusRefetchMs } from '@lib/statusQueries'
 import { useAvailabilityStore } from '@stores/availability'
@@ -20,8 +20,18 @@ function wrapper({ children }: { children: ReactNode }): React.JSX.Element {
 }
 
 /** What main answers for the status page. */
-function answer(status: ServerStatusValue, reached = true): GameStatusResult {
-  return { status, statusLabel: '', players: 3, available: true, reached }
+function answer(status: ServerStatusValue, reached = true): UniverseStatusResult {
+  return {
+    components: {
+      game: status,
+      auth: 'online',
+      services: 'degraded',
+      voice: 'online',
+      chat: 'online'
+    },
+    players: 3,
+    reached
+  }
 }
 
 /** Renders the hook for `env`, in the test's query client. */
@@ -49,37 +59,45 @@ afterEach(() => {
 
 describe('useServerStatus', () => {
   it('is unknown until the status page answers, then gives its status and players', async () => {
-    vi.mocked(window.api.getServerStatus).mockResolvedValue(answer('online'))
+    vi.mocked(window.api.getUniverseStatus).mockResolvedValue(answer('online'))
     const { result } = renderStatus()
     expect(result.current.status).toBe('unknown')
-    await waitFor(() => expect(result.current).toEqual({ status: 'online', players: 3 }))
+    await waitFor(() =>
+      expect(result.current).toMatchObject({
+        status: 'online',
+        players: 3,
+        components: { services: 'degraded' }
+      })
+    )
   })
 
   it('reuses a recent answer when switching universes back and forth', async () => {
-    vi.mocked(window.api.getServerStatus).mockResolvedValue(answer('online'))
+    vi.mocked(window.api.getUniverseStatus).mockResolvedValue(answer('online'))
     const { result, rerender } = renderStatus()
     await waitFor(() => expect(result.current.status).toBe('online'))
 
     rerender({ env: 'universe' })
-    await waitFor(() => expect(window.api.getServerStatus).toHaveBeenCalledWith('universe'))
+    await waitFor(() => expect(window.api.getUniverseStatus).toHaveBeenCalledWith('universe'))
     rerender({ env: 'universe-testing' })
 
     expect(result.current.status).toBe('online')
     expect(
-      vi.mocked(window.api.getServerStatus).mock.calls.filter(([env]) => env === 'universe-testing')
+      vi
+        .mocked(window.api.getUniverseStatus)
+        .mock.calls.filter(([env]) => env === 'universe-testing')
     ).toHaveLength(1)
   })
 
   it('keeps the last status when the status page does not answer', async () => {
-    vi.mocked(window.api.getServerStatus).mockResolvedValue(answer('online'))
+    vi.mocked(window.api.getUniverseStatus).mockResolvedValue(answer('online'))
     const { result } = renderStatus()
     await waitFor(() => expect(result.current.status).toBe('online'))
 
-    vi.mocked(window.api.getServerStatus).mockResolvedValue(answer('unknown', false))
-    await act(() => client.refetchQueries({ queryKey: statusKeys.server('universe-testing') }))
+    vi.mocked(window.api.getUniverseStatus).mockResolvedValue(answer('unknown', false))
+    await act(() => client.refetchQueries({ queryKey: statusKeys.universe('universe-testing') }))
 
     await waitFor(() =>
-      expect(client.getQueryState(statusKeys.server('universe-testing'))?.status).toBe('error')
+      expect(client.getQueryState(statusKeys.universe('universe-testing'))?.status).toBe('error')
     )
     expect(result.current.status).toBe('online')
   })
@@ -87,16 +105,16 @@ describe('useServerStatus', () => {
   it('reads the status again at each poll, except while the game runs', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      vi.mocked(window.api.getServerStatus).mockResolvedValue(answer('online'))
+      vi.mocked(window.api.getUniverseStatus).mockResolvedValue(answer('online'))
       renderStatus()
-      await waitFor(() => expect(window.api.getServerStatus).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(window.api.getUniverseStatus).toHaveBeenCalledTimes(1))
 
       await act(() => vi.advanceTimersByTimeAsync(statusRefetchMs()))
-      expect(window.api.getServerStatus).toHaveBeenCalledTimes(2)
+      expect(window.api.getUniverseStatus).toHaveBeenCalledTimes(2)
 
       act(() => useGameStore.setState({ gameRunning: true }))
       await act(() => vi.advanceTimersByTimeAsync(statusRefetchMs() * 3))
-      expect(window.api.getServerStatus).toHaveBeenCalledTimes(2)
+      expect(window.api.getUniverseStatus).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()
     }
@@ -108,6 +126,6 @@ describe('useServerStatus', () => {
     )
     const { result } = renderStatus()
     expect(result.current.status).toBe('unknown')
-    expect(window.api.getServerStatus).not.toHaveBeenCalled()
+    expect(window.api.getUniverseStatus).not.toHaveBeenCalled()
   })
 })
