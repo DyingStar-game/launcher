@@ -14,6 +14,7 @@ import { isSameArchive, resolveArchiveSource, type ArchiveSource } from './archi
 import { assembleParts, sha256File } from './assemble'
 import { sendProgress } from './progress'
 import { DiskFullError, freeBytes } from './disk'
+import { newWatch, receive, type ConnectionOutcome, type ConnectionWatch } from './receive'
 import {
   deletePartialDownload,
   downloadProgress,
@@ -93,19 +94,6 @@ function reportDownload(
   }
 }
 
-/** What the download watchdog remembers across the connections of one download (ADR 0039). */
-type ConnectionWatch = {
-  /** Speed of the connection replaced for slowness, until the next one is measured. */
-  replacedRate: number | null
-  /** False once a new connection did not help: the player's line is the limit. */
-  replaceWhenSlow: boolean
-  /** Connections in a row that received nothing (stalled, dropped or refused). */
-  stalls: number
-}
-
-/** How one connection ended: the part is complete, or a new connection must resume it. */
-type ConnectionOutcome = 'complete' | 'reconnect'
-
 /** What the steps of one download share. */
 type Download = {
   env: Env
@@ -170,8 +158,7 @@ export async function downloadZip(
   signal.throwIfAborted()
   if (state.ready) return archivePath(env, destPath)
 
-  const watch: ConnectionWatch = { replacedRate: null, replaceWhenSlow: true, stalls: 0 }
-  const download: Download = { env, destPath, win, signal, state, watch }
+  const download: Download = { env, destPath, win, signal, state, watch: newWatch() }
   while (state.verified < state.source.parts.length) await fetchPart(download)
   return assembleArchive(download)
 }
@@ -349,95 +336,20 @@ async function downloadOnce(download: Download, index: number): Promise<Connecti
     }
   }
 
-  const writer = fs.createWriteStream(filePath, { flags: append ? 'a' : 'w' })
   const lastReport = { bytes: downloaded, at: 0 }
   reportDownload(win, env, downloaded, total, lastReport)
-
-  return new Promise<ConnectionOutcome>((resolve, reject) => {
-    const stream = response.data
-    let stopped = false
-    let failure: unknown = null
-    let outcome: ConnectionOutcome = 'complete'
-    const received = downloaded
-    // Bytes on disk over time; the first sample is the latest one at least a window old
-    const samples = [{ at: Date.now(), bytes: downloaded }]
-
-    const onAbort = (): void => fail(signal.reason)
-    const watchdog = setInterval(() => {
-      const now = Date.now()
-      samples.push({ at: now, bytes: downloaded })
-      while (samples.length > 1 && now - samples[1].at >= DOWNLOAD_RECONNECT.windowMs) {
-        samples.shift()
-      }
-      const oldest = samples[0]
-      if (now - oldest.at < DOWNLOAD_RECONNECT.windowMs) return
-      const rate = ((downloaded - oldest.bytes) * 1000) / (now - oldest.at)
-      if (rate === 0) {
-        replaceConnection()
-        return
-      }
-      if (watch.replacedRate !== null) {
-        // The first measure since a reconnection for slowness: did it help?
-        if (rate < watch.replacedRate * DOWNLOAD_RECONNECT.speedUpFactor) {
-          watch.replaceWhenSlow = false
-        }
-        watch.replacedRate = null
-        return
-      }
-      if (rate < DOWNLOAD_RECONNECT.slowBytesPerSecond && watch.replaceWhenSlow && canResume) {
-        watch.replacedRate = rate
-        replaceConnection()
-      }
-    }, DOWNLOAD_RECONNECT.checkEveryMs)
-
-    // The file is closed before settling, so it can be resumed or deleted right away
-    const stop = (): void => {
-      stopped = true
-      stream.destroy()
-      writer.end()
-    }
-    const fail = (err: unknown): void => {
-      if (stopped) return
-      failure = err
-      stop()
-    }
-    /** Closes this connection: the download goes on over a new one, from what is on disk. */
-    const replaceConnection = (): void => {
-      if (stopped) return
-      outcome = 'reconnect'
-      stop()
-    }
-    writer.on('close', () => {
-      clearInterval(watchdog)
-      signal.removeEventListener('abort', onAbort)
-      if (downloaded > received) watch.stalls = 0
-      else if (outcome === 'reconnect') watch.stalls += 1
-      if (failure === null) resolve(outcome)
-      else reject(failure)
-    })
-    writer.on('error', fail)
-    // A connection reset or dropped mid-way: a new one resumes from what was received
-    stream.on('error', replaceConnection)
-    signal.addEventListener('abort', onAbort, { once: true })
-
-    stream.on('data', (chunk: Buffer) => {
-      if (stopped) return
+  return receive({
+    stream: response.data,
+    filePath,
+    append,
+    watch,
+    signal,
+    canResume,
+    onChunk: (chunk) => {
       downloaded += chunk.length
-      if (!writer.write(chunk)) {
-        stream.pause()
-        writer.once('drain', () => stream.resume())
-      }
       reportDownload(win, env, downloaded, total, lastReport)
-    })
-
-    let ended = false
-    stream.on('end', () => {
-      ended = true
-      writer.end()
-    })
-    stream.on('close', () => {
-      if (!ended) replaceConnection()
-    })
+      return chunk
+    }
   })
 }
 

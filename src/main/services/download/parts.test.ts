@@ -24,7 +24,7 @@ vi.mock('./disk', async (importOriginal) => ({
 import { resolveArchiveSource, type ArchiveSource } from './archiveSource'
 import {
   archivePath,
-  findPendingDownload,
+  findPendingArchive,
   partPath,
   readDownloadState,
   writeDownloadState
@@ -160,7 +160,7 @@ describe('downloadZip, in parts (ADR 0054)', () => {
     wrong.set(1, [bad, bad, bad])
     await expect(download()).rejects.toThrow('Corrupted download')
     expect(requests).toEqual(['0', '1', '1', '1'])
-    expect(findPendingDownload(ENV, destPath)).toMatchObject({
+    expect(findPendingArchive(ENV, destPath)).toMatchObject({
       downloaded: 4000,
       total: ARCHIVE.length
     })
@@ -168,7 +168,7 @@ describe('downloadZip, in parts (ADR 0054)', () => {
 
   it('resumes in the middle of a part, GitHub not answering', async () => {
     await pauseIn(1)
-    expect(findPendingDownload(ENV, destPath)).toMatchObject({ downloaded: 6000 })
+    expect(findPendingArchive(ENV, destPath)).toMatchObject({ downloaded: 6000 })
 
     vi.mocked(resolveArchiveSource).mockRejectedValue(new Error('rate limited'))
     const zip = await download()
@@ -196,7 +196,7 @@ describe('downloadZip, in parts (ADR 0054)', () => {
       ready: false,
       validator: null
     })
-    expect(findPendingDownload(ENV, destPath)).toMatchObject({ downloaded: ARCHIVE.length })
+    expect(findPendingArchive(ENV, destPath)).toMatchObject({ downloaded: ARCHIVE.length })
     const zip = await download()
     expect(fs.readFileSync(zip).equals(ARCHIVE)).toBe(true)
     expect(requests).toEqual([])

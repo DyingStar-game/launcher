@@ -79,13 +79,19 @@ const api = {
   ): Promise<{ version: string; releaseDate: string } | null> =>
     ipcRenderer.invoke('files:resolve-installed-version', env, installPath),
 
-  /** Clears Godot shader/chunk caches under the DyingStar userdata folder. */
-  clearGodotGameCache: (): Promise<{
+  /**
+   * Clears a universe's game caches under its userdata folder: every one, or with `build` only the
+   * shaders and chunks an update makes stale.
+   */
+  clearGodotGameCache: (
+    env: Env,
+    scope?: 'all' | 'build'
+  ): Promise<{
     root: string
     removed: string[]
     skipped: string[]
     errors: { path: string; message: string }[]
-  }> => ipcRenderer.invoke('files:clear-godot-cache'),
+  }> => ipcRenderer.invoke('files:clear-godot-cache', env, scope),
 
   /** Spawns the game executable with a fresh JWT (`--token=<jwt>`), in VR when asked (ADR 0052). */
   launchGame: (env: Env, installPath: string, options?: LaunchOptions): Promise<void> =>

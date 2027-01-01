@@ -9,7 +9,7 @@ import {
   pauseInstall
 } from '../download'
 import { resolveInstalledVersion } from '../download/manifest'
-import { clearDyingStarGodotCaches } from '../godotUserdataCache'
+import { clearDyingStarGodotCaches, type CacheScope } from '../godotUserdataCache'
 import type { Env } from '@shared/types/env'
 import type { LaunchOptions } from '@shared/types/game'
 import { getGameRoot, isGameInstalledAtPath } from './paths'
@@ -59,7 +59,9 @@ export function registerFilesHandlers(win: BrowserWindow): void {
   ipcMain.removeHandler('game:launch')
   ipcMain.removeHandler('game:is-running')
   ipcMain.removeHandler('files:clear-godot-cache')
-  ipcMain.handle('files:clear-godot-cache', async () => clearDyingStarGodotCaches())
+  ipcMain.handle('files:clear-godot-cache', async (_event, env: Env, scope?: CacheScope) =>
+    clearDyingStarGodotCaches(env, scope === 'build' ? 'build' : 'all')
+  )
 
   ipcMain.removeHandler('files:resolve-installed-version')
 

@@ -15,6 +15,7 @@ import {
   writeGameFiles
 } from './gameFiles'
 import { DiskFullError, freeBytes, isNoSpace } from './disk'
+import { applyUpdate, preparePartialUpdate, type ReadyUpdate } from './update'
 import { getGameRoot, holdsOtherUniverse, moveTestingGame } from '../game/paths'
 import { isGameRunning } from '../game/processWatch'
 
@@ -78,8 +79,23 @@ async function downloadDiskFull(
   return { status: 'diskFull', needed, available: await freeBytes(installPath) }
 }
 
+/** The version now installed, told to the player. */
+async function finishInstall(
+  env: Env,
+  gameRoot: string,
+  win: BrowserWindow
+): Promise<InstallOutcome> {
+  const manifest = await resolveInstalledVersion(env, gameRoot)
+  if (!manifest) {
+    throw new Error('Installation finished but version.json was not found in the game folder.')
+  }
+  sendProgress(win, env, 100, { key: 'completeInstall', version: manifest.version })
+  return { status: 'installed', ...manifest }
+}
+
 /**
- * Downloads the game archive (resuming a partial one), extracts it, and returns the installed version
+ * Updates the installed game from what changed, or downloads the game archive (resuming a partial
+ * one), extracts it, and returns the installed version
  * info, or how the player stopped it. The installed game is only replaced once the ZIP is complete
  * and its files fit on the disk; a lack of space keeps the ZIP, to resume (ADR 0047).
  */
@@ -100,9 +116,14 @@ export async function downloadAndInstall(
   const install = { controller: new AbortController(), extracting: false }
   running.set(env, install)
   try {
-    let zipFilePath: string
+    const { signal: stopSignal } = install.controller
+    const gameRoot = getGameRoot(env, installPath)
+    let update: ReadyUpdate | null
+    let zipFilePath = ''
     try {
-      zipFilePath = await downloadZip(env, installPath, win, install.controller.signal)
+      // Only what changed when that is possible (ADR 0056), else the whole archive
+      update = await preparePartialUpdate(env, installPath, gameRoot, win, stopSignal)
+      if (!update) zipFilePath = await downloadZip(env, installPath, win, stopSignal)
     } catch (err) {
       const { signal } = install.controller
       if (!signal.aborted) {
@@ -119,7 +140,16 @@ export async function downloadAndInstall(
     }
 
     install.extracting = true
-    const gameRoot = getGameRoot(env, installPath)
+    if (update) {
+      try {
+        sendProgress(win, env, 99, { key: 'cleaning' })
+        applyUpdate(gameRoot, update)
+      } finally {
+        deletePartialDownload(env, installPath)
+      }
+      return await finishInstall(env, gameRoot, win)
+    }
+
     let archive: Awaited<ReturnType<typeof listArchiveFiles>> | null = null
     let installedFiles: string[] = []
     try {
@@ -142,12 +172,7 @@ export async function downloadAndInstall(
       writeGameFiles(gameRoot, archiveFiles)
       sendProgress(win, env, 99, { key: 'cleaning' })
       deletePartialDownload(env, installPath)
-      const manifest = await resolveInstalledVersion(env, gameRoot)
-      if (!manifest) {
-        throw new Error('Installation finished but version.json was not found in the game folder.')
-      }
-      sendProgress(win, env, 100, { key: 'completeInstall', version: manifest.version })
-      return { status: 'installed', ...manifest }
+      return await finishInstall(env, gameRoot, win)
     } catch (err) {
       if (archive && isNoSpace(err)) {
         // The ZIP stays: Resume removes what was extracted and extracts again

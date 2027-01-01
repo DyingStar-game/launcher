@@ -13,7 +13,9 @@ const platformArchive = z
     archive: z.string(),
     size,
     sha256,
-    parts: z.array(z.object({ url: z.string().regex(/^https:\/\//), size, sha256 })).min(1)
+    parts: z.array(z.object({ url: z.string().regex(/^https:\/\//), size, sha256 })).min(1),
+    // The archive's index (ADR 0056): a release without one is downloaded whole
+    index: z.object({ url: z.string().regex(/^https:\/\//), size, sha256 }).optional()
   })
   .refine(({ size, parts }) => parts.reduce((sum, part) => sum + part.size, 0) === size, {
     message: 'The parts do not add up to the size of the archive'

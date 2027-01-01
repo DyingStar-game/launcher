@@ -5,6 +5,7 @@ import {
   getTestingZipUrlForPlatform,
   getUniverseZipUrlForPlatform
 } from '../../config/api'
+import { GAME_INDEX_SUFFIX } from '../../config/constants'
 import type { Env } from '@shared/types/env'
 import { readGameRelease } from '../gameRelease'
 
@@ -22,11 +23,19 @@ export interface ArchiveSource {
   size: number
   sha256: string | null
   parts: ArchivePart[]
+  /** Its index, to download only what changed (ADR 0056); its SHA-256 null when unknown. */
+  index?: { url: string; sha256: string | null }
 }
 
-/** An archive known by its URL only: one part, nothing to check it with. */
+/** An archive known by its URL only: one part, nothing to check it with, its index beside it. */
 function singleZip(url: string): ArchiveSource {
-  return { version: null, size: 0, sha256: null, parts: [{ url, size: 0, sha256: null }] }
+  return {
+    version: null,
+    size: 0,
+    sha256: null,
+    parts: [{ url, size: 0, sha256: null }],
+    index: { url: `${url}${GAME_INDEX_SUFFIX}`, sha256: null }
+  }
 }
 
 /** The ZIP URL set for an environment and the current platform, or null. */
