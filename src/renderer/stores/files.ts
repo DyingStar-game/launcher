@@ -42,7 +42,7 @@ export type InstallRunOutcome =
   | 'ignored'
   | DiskFullOutcome
 
-/** Outcome of clearing Godot shader/chunk caches. */
+/** Outcome of clearing the active universe's game caches. */
 export type ClearGodotCacheOutcome = 'success' | 'partial' | 'error'
 
 type FilesState = {
@@ -189,7 +189,7 @@ export const useFilesStore = create<FilesState>()(
           const { version, releaseDate } = outcome
           if (kind === 'update') {
             try {
-              await window.api.clearGodotGameCache()
+              await window.api.clearGodotGameCache(env, 'build')
             } catch (cacheErr) {
               console.warn('[FilesStore] Godot cache clear after update:', cacheErr)
             }
@@ -266,7 +266,7 @@ export const useFilesStore = create<FilesState>()(
 
         clearCache: async (): Promise<ClearGodotCacheOutcome> => {
           try {
-            const result = await window.api.clearGodotGameCache()
+            const result = await window.api.clearGodotGameCache(useEnvStore.getState().activeEnv)
             if (result.errors.length > 0) {
               console.warn('[FilesStore] Godot cache — errors:', result.errors)
               return 'partial'

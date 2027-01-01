@@ -82,6 +82,8 @@ describe('GameFilesPopover', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Game files' }))
     await userEvent.click(screen.getByRole('button', { name: 'Clear cache' }))
     expect((await screen.findByText(message)).closest('[data-sonner-toast]')).not.toBeNull()
+    // The caches of the universe on screen, not the other one's
+    expect(window.api.clearGodotGameCache).toHaveBeenCalledWith('universe-testing')
   })
 
   it('asks for a folder when install was asked without one', async () => {
