@@ -63,7 +63,7 @@ export function moveGameFiles(from: string, to: string): void {
 }
 
 /** Absolute path of a listed file, null when it would resolve outside the game folder. */
-function insideGameRoot(gameRoot: string, file: string): string | null {
+export function insideGameRoot(gameRoot: string, file: string): string | null {
   const target = path.resolve(gameRoot, file)
   const relative = path.relative(gameRoot, target)
   if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null
