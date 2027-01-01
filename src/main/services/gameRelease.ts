@@ -67,7 +67,13 @@ async function archiveFromManifest(
   }
   const archive = manifest.data.platforms[platform]
   return archive
-    ? { version, size: archive.size, sha256: archive.sha256, parts: archive.parts }
+    ? {
+        version,
+        size: archive.size,
+        sha256: archive.sha256,
+        parts: archive.parts,
+        index: archive.index
+      }
     : null
 }
 

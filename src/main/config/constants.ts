@@ -42,6 +42,23 @@ export const GAME_DOWNLOAD_PREFIX = '__game_download'
 /** How many times a part that fails its check is downloaded again (ADR 0054). */
 export const GAME_PART_RETRIES = 2
 
+/** End of the name of an archive's index, beside it (ADR 0056). */
+export const GAME_INDEX_SUFFIX = '.index.json.gz'
+
+/** When and how a game update downloads only what changed (ADR 0056). */
+export const PARTIAL_UPDATE = {
+  /** Longest wait for the index, about 1 MB. */
+  indexTimeoutMs: 60_000,
+  /** Past this share of the archive, all of it is downloaded. */
+  maxShare: 0.6,
+  /** Unneeded bytes received rather than making one more request. */
+  maxGapBytes: 128 * 1024,
+  /** Most bytes asked for in one request: each is checked before the next. */
+  maxRequestBytes: 64 * 1024 * 1024,
+  /** How many times it starts over, the archive replaced or an installed file damaged. */
+  maxAttempts: 4
+} as const
+
 /** Temporary files of a download paused by a launcher up to 1.2.0, converted when found. */
 export const LEGACY_DOWNLOAD = {
   zip: '__game_download.zip',

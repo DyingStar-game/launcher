@@ -27,7 +27,8 @@ function filePrefix(env: Env): string {
   return `${GAME_DOWNLOAD_PREFIX}.${env}.`
 }
 
-function tempPath(env: Env, installPath: string, suffix: string): string {
+/** Path of one of the environment's temporary files. */
+export function tempPath(env: Env, installPath: string, suffix: string): string {
   return path.join(installPath, `${filePrefix(env)}${suffix}`)
 }
 
@@ -56,7 +57,7 @@ export function partsSize(parts: ArchivePart[], from: number, to: number): numbe
 }
 
 /** Reads a JSON file, null when missing or unreadable. */
-function readJson<T>(filePath: string): Partial<T> | null {
+export function readJson<T>(filePath: string): Partial<T> | null {
   try {
     const raw: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'))
     return raw && typeof raw === 'object' ? (raw as Partial<T>) : null
@@ -65,11 +66,15 @@ function readJson<T>(filePath: string): Partial<T> | null {
   }
 }
 
-/** Records where a download stands; replaced in one go, so a crash leaves it readable. */
-export function writeDownloadState(env: Env, installPath: string, state: DownloadState): void {
-  const target = tempPath(env, installPath, 'json')
-  fs.writeFileSync(`${target}.tmp`, JSON.stringify(state))
+/** Writes a JSON file, replaced in one go, so a crash leaves it readable. */
+export function writeJson(target: string, value: unknown): void {
+  fs.writeFileSync(`${target}.tmp`, JSON.stringify(value))
   fs.renameSync(`${target}.tmp`, target)
+}
+
+/** Records where a download stands. */
+export function writeDownloadState(env: Env, installPath: string, state: DownloadState): void {
+  writeJson(tempPath(env, installPath, 'json'), state)
 }
 
 /** What a launcher up to 1.2.0 recorded beside a paused download. */
@@ -112,7 +117,7 @@ export function readDownloadState(env: Env, installPath: string): DownloadState 
   }
 }
 
-/** Removes the environment's download from an install folder: parts, archive and state. */
+/** Removes the environment's download from an install folder: whole or partial, and its state. */
 export function deletePartialDownload(env: Env, installPath: string): void {
   let names: string[]
   try {
@@ -126,7 +131,9 @@ export function deletePartialDownload(env: Env, installPath: string): void {
       name.startsWith(filePrefix(env)) ||
       (legacy?.env === env && (name === LEGACY_DOWNLOAD.zip || name === LEGACY_DOWNLOAD.meta))
   )
-  for (const name of ours) fs.rmSync(path.join(installPath, name), { force: true })
+  for (const name of ours) {
+    fs.rmSync(path.join(installPath, name), { force: true, recursive: true })
+  }
 }
 
 /** Bytes of the archive already on disk, put together or not. */
@@ -154,8 +161,8 @@ export function downloadProgress(downloaded: number, total: number): number {
   return total > 0 ? Math.min(1, downloaded / total) * DOWNLOAD_PROGRESS.zipWeight : 0
 }
 
-/** The environment's download left in an install folder, to resume, or null. */
-export function findPendingDownload(env: Env, installPath: string): PendingDownload | null {
+/** The environment's whole archive left half downloaded in an install folder, or null. */
+export function findPendingArchive(env: Env, installPath: string): PendingDownload | null {
   const state = readDownloadState(env, installPath)
   if (!state) return null
   const downloaded = downloadedBytes(env, installPath, state)

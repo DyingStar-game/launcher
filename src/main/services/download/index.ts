@@ -6,4 +6,4 @@ export {
   moveTestingGameWhenIdle
 } from './install'
 export { resolveInstalledVersion } from './manifest'
-export { findPendingDownload } from './partial'
+export { findPendingDownload } from './update'

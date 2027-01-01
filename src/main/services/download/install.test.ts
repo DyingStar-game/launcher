@@ -63,7 +63,8 @@ vi.mock('./extract', async (importOriginal) => {
 
 import { resolveArchiveSource } from './archiveSource'
 import { cancelInstall, downloadAndInstall, pauseInstall } from './install'
-import { findPendingDownload, partPath, writeDownloadState } from './partial'
+import { partPath, writeDownloadState } from './partial'
+import { findPendingDownload } from './update'
 import { readGameFiles } from './gameFiles'
 import { zipOf } from '../../test/zipFixture'
 
